@@ -2,6 +2,7 @@
 import { useActionState, useState } from "react";
 import { saveProduct, type AdminState } from "@/app/actions/admin";
 import type { Category, Product } from "@/lib/types";
+import { formatWholesaleTierInput } from "@/lib/wholesale";
 import { DeliverableField, GalleryField } from "./ImagePicker";
 import { SaveBar } from "./SaveBar";
 
@@ -55,8 +56,9 @@ export function ProductForm({ p, categories, brandName = "", deliverableName, cr
 
       <fieldset className="full panel" style={{ margin: 0 }}><legend><strong>Prix</strong></legend>
         <div className="form-grid">
-          <label className="field">Prix TTC en € (0 = gratuit)<input className="input" type="number" step="0.01" min="0" name="price" defaultValue={v("price", p ? p.price_cents / 100 : "")} /></label>
+          <label className="field">Prix unitaire en € (0 = gratuit)<input className="input" type="number" step="0.01" min="0" name="price" defaultValue={v("price", p ? p.price_cents / 100 : "")} /></label>
           {catalogReady ? <label className="field">Ancien prix barré en € (facultatif)<input className="input" type="number" step="0.01" min="0" name="compare_at" defaultValue={v("compare_at", p?.compare_at_cents ? p.compare_at_cents / 100 : "")} /><span className="muted small">Uniquement un prix réellement pratiqué avant ; il doit être supérieur au prix actuel.</span></label> : null}
+          {catalogReady && physical ? <label className="field full">Paliers de gros (facultatif)<input className="input" name="wholesale_tiers" placeholder="5:5, 10:10" defaultValue={v("wholesale_tiers", formatWholesaleTierInput(p?.wholesale_tiers))} /><span className="muted small">Format seuil:remise en %, séparés par des virgules. Exemple 5:5, 10:10 = 5 % dès 5 unités, 10 % dès 10. Les déclinaisons/styles/couleurs s&apos;additionnent. Seuils de 2 à 100 unités, remise de 1 à 80 %. Laissez vide pour le prix détail seulement.</span></label> : null}
           <label className="field">Lien de démonstration (https)<input className="input" type="url" name="demo_url" defaultValue={v("demo_url", p?.demo_url)} /></label>
         </div>
       </fieldset>
@@ -68,7 +70,7 @@ export function ProductForm({ p, categories, brandName = "", deliverableName, cr
             <label className="field">Code-barres (EAN/GTIN, 8 à 14 chiffres)<input className="input" name="gtin" defaultValue={v("gtin", p?.gtin)} inputMode="numeric" /></label>
             <label className="field">Poids (grammes)<input className="input" type="number" min="1" name="weight_g" defaultValue={v("weight_g", p?.weight_g)} /></label>
             <label className="field">Pays d&apos;origine (code à 2 lettres)<input className="input" name="origin_country" defaultValue={v("origin_country", p?.origin_country)} maxLength={2} /></label>
-            <label className="field">Frais de livraison TTC en €<input className="input" type="number" step="0.01" min="0" name="shipping" defaultValue={v("shipping", p ? (p.shipping_cents ?? 0) / 100 : 0)} /></label>
+            <label className="field">Frais de livraison en €<input className="input" type="number" step="0.01" min="0" name="shipping" defaultValue={v("shipping", p ? (p.shipping_cents ?? 0) / 100 : 0)} /></label>
             <label className="field">Délai min. (jours)<input className="input" type="number" min="0" name="delivery_min_days" defaultValue={v("delivery_min_days", p?.delivery_min_days)} /></label>
             <label className="field">Délai max. (jours)<input className="input" type="number" min="0" name="delivery_max_days" defaultValue={v("delivery_max_days", p?.delivery_max_days)} /></label>
             <label className="field">Garantie (mois)<input className="input" type="number" min="0" name="warranty_months" defaultValue={v("warranty_months", p?.warranty_months)} /></label>

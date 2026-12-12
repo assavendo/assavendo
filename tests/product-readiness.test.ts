@@ -24,10 +24,20 @@ test("publication/catalogue: fiche complète, catégorie conforme et type boutiq
   assert.equal(isStorefrontProduct(product(), { ...category, sellable: false }, false), false);
 });
 
-test("mentions légales: champs explicites et format SIRET contrôlés, aucune identité inventée", () => {
-  const result = legalInfo({ LEGAL_NAME: " Test ", LEGAL_SIRET: "123 456 789 01234", LEGAL_ADDRESS: "Paris", LEGAL_EMAIL: "test@example.fr", LEGAL_DIRECTOR: "T. Exemple", LEGAL_FORM: "SAS" });
+test("mentions légales: les coordonnées et le statut doivent être explicitement confirmés", () => {
+  const result = legalInfo({ LEGAL_COUNTRY: "GB", LEGAL_NAME: " Test ", LEGAL_FORM: "Sole trader", LEGAL_ADDRESS: "1 Test Road, London", LEGAL_EMAIL: "test@example.uk" });
   assert.deepEqual(result.missing, []);
   assert.equal(result.legal.name, "Test");
-  assert.equal(result.legal.host, "Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis");
-  assert.ok(legalInfo({ LEGAL_NAME: "Test", LEGAL_SIRET: "123", LEGAL_ADDRESS: "Paris" }).missing.includes("LEGAL_EMAIL"));
+  assert.equal(result.legal.form, "Sole trader");
+  assert.equal(result.legal.registration, undefined);
+  assert.equal(result.legal.host, "Vercel (hébergeur)");
+  const unconfigured = legalInfo({});
+  assert.deepEqual(unconfigured.missing, ["LEGAL_COUNTRY", "LEGAL_NAME", "LEGAL_FORM", "LEGAL_ADDRESS", "LEGAL_EMAIL"]);
+  assert.equal(unconfigured.legal.name, undefined);
+  assert.equal(unconfigured.legal.businessName, "Assavendo");
+  assert.equal(unconfigured.legal.address, undefined);
+  assert.equal(unconfigured.legal.email, undefined);
+  assert.equal(unconfigured.legal.vat, undefined);
+  const incomplete = legalInfo({ LEGAL_NAME: "Test", LEGAL_ADDRESS: "London", LEGAL_EMAIL: "test@example.uk" });
+  assert.deepEqual(incomplete.missing, ["LEGAL_COUNTRY", "LEGAL_FORM"]);
 });

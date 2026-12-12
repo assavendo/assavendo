@@ -28,13 +28,13 @@ export default async function Panier({ searchParams }: { searchParams: Promise<{
       ) : (
         <div className="cart-layout">
           <ul className="cart-list" aria-label="Articles du panier">
-            {cart.items.map(({ line, product, variant, unit, total, maxQty, issue }) => (
+            {cart.items.map(({ line, product, variant, unit, baseUnit, discountPercent, total, maxQty, issue }) => (
               <li key={line.p + (line.v ?? "")} className="cart-line">
                 <div className="cart-img">{product.images[0] ? <Image src={publicImageUrl(product.images[0].url, product.seller_type === "supplier")} alt="" fill sizes="96px" unoptimized style={{ objectFit: "contain" }} /> : null}</div>
                 <div className="cart-info">
                   <h2><Link href={`/boutique/${product.slug}`}>{product.title}</Link></h2>
                   {variant ? <p className="muted">{variant.label}</p> : null}
-                  <p className="muted small">{product.kind === "physical" ? "Produit physique" : product.kind === "digital" ? "Téléchargement" : "Service"} · {unit ? eur(unit) : "Gratuit"}</p>
+                  <p className="muted small">{product.kind === "physical" ? "Produit physique" : product.kind === "digital" ? "Téléchargement" : "Service"} · {discountPercent ? <><s>{eur(baseUnit)}</s> <strong>{eur(unit)}</strong> / unité · palier gros −{discountPercent} %</> : <>{unit ? eur(unit) : "Gratuit"} / unité</>}</p>
                   {issue ? <p className="alert alert-err" role="alert">{issue} Modifiez ou retirez cet article pour continuer.</p> : null}
                   <div className="cart-actions">
                     {product.kind === "physical" ? (
@@ -57,11 +57,11 @@ export default async function Panier({ searchParams }: { searchParams: Promise<{
             <dl>
               <div><dt>Sous-total</dt><dd>{eur(cart.subtotal)}</dd></div>
               {cart.hasPhysical ? <div><dt>Livraison</dt><dd>{cart.shippingDynamic ? cart.shipping ? `${eur(cart.shipping)} + envoi fournisseur` : "À calculer" : (cart.shipping ? eur(cart.shipping) : "Offerte")}</dd></div> : null}
-              <div className="grand"><dt>{cart.shippingDynamic ? "Hors envoi fournisseur" : "Total TTC"}</dt><dd>{eur(cart.total)}</dd></div>
+              <div className="grand"><dt>{cart.shippingDynamic ? "Sous-total hors livraison fournisseur" : "Total de la commande"}</dt><dd>{eur(cart.total)}</dd></div>
             </dl>
             {!cart.shippingDynamic && (cart.total > 0 || cart.hasPhysical) && cart.total < 50 ? <p className="alert alert-err" role="alert">Le montant minimum de paiement est de 0,50 €.</p> : null}
             {cart.blocked ? <p className="muted small">Résolvez les points signalés pour passer commande.</p> : checkoutBlockers(cart.total > 0 || cart.hasPhysical).length ? <p className="notice">{checkoutClosed} <Link href="/contact">Nous écrire</Link></p> : <Link className="btn btn-primary btn-lg" href="/commande">Passer la commande</Link>}
-            <p className="muted small">Prix TTC.{cart.shippingDynamic ? " Les frais de livraison définitifs dépendent de la destination et du mode d’expédition." : ""} Aucun compte nécessaire.</p>
+            <p className="muted small">Prix affichés en euros.{cart.shippingDynamic ? " Les frais de livraison définitifs dépendent de la destination et du mode d’expédition." : ""} Aucun compte nécessaire.</p>
             <p><Link href="/boutique">← Continuer mes achats</Link></p>
           </aside>
         </div>

@@ -14,6 +14,7 @@ import { formValues } from "@/lib/form";
 import { sendCartOrderEmail } from "@/lib/orders";
 import { esc, sendEmail } from "@/lib/email";
 import { siteUrl } from "@/lib/env";
+import { parseWholesaleTierInput } from "@/lib/wholesale";
 
 export type AdminState = { error?: string; ok?: string; values?: Record<string, string> };
 const adminNext = (value: FormDataEntryValue | null) => {
@@ -145,6 +146,9 @@ export async function saveProduct(_: unknown, form: FormData): Promise<AdminStat
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Formulaire invalide.");
   const d = parsed.data; const cents = Math.round(d.price * 100);
   if (cents > 0 && cents < 50) return fail("Stripe exige un montant d'au moins 0,50 €.");
+  const wholesale_tiers = form.has("wholesale_tiers") && d.kind === "physical"
+    ? parseWholesaleTierInput(String(form.get("wholesale_tiers") ?? "")) : [];
+  if (wholesale_tiers === null) return fail("Paliers invalides : utilisez par exemple 5:5, 10:10 (seuil:remise %), sans seuil répété.");
   const images = [...form.getAll("img_url")].map((u, i) => ({ url: String(u), alt: String(form.getAll("img_alt")[i] ?? ""), credit: String(form.getAll("img_credit")[i] ?? "") || undefined })).filter((i) => i.url);
   if (images.some((i) => !isAllowedImageUrl(i.url))) return fail("Une image ne provient pas d'une source autorisée (Unsplash ou vos envois) : elle ne s'afficherait pas.");
   const listing = {
@@ -203,6 +207,7 @@ export async function saveProduct(_: unknown, form: FormData): Promise<AdminStat
       }
     }
     Object.assign(row, { category_id: catId, brand_id, compare_at_cents: compare, attributes, tags: String(form.get("tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 20) });
+    if (form.has("wholesale_tiers")) row.wholesale_tiers = wholesale_tiers;
     if (form.has("sku")) {
       const gtin = String(form.get("gtin") ?? "").trim();
       if (gtin && !/^[0-9]{8,14}$/.test(gtin)) return fail("Le code-barres doit contenir 8 à 14 chiffres.");

@@ -19,7 +19,7 @@ async function sellableCategoryCatalog(): Promise<string> {
 
 async function catalogContext(limit = 40): Promise<string> {
   const { data } = await supabaseAdmin().from("products").select("title, kind, price_cents, status").eq("status", "published").order("created_at", { ascending: false }).limit(limit);
-  return (data ?? []).map((p) => `- ${p.title} (${p.kind}, ${(p.price_cents / 100).toFixed(2)} € TTC)`).join("\n") || "(catalogue vide)";
+  return (data ?? []).map((p) => `- ${p.title} (${p.kind}, ${(p.price_cents / 100).toFixed(2)} € (prix affiché)`).join("\n") || "(catalogue vide)";
 }
 
 /** Support : prépare une réponse à un message reçu. Elle reste un BROUILLON sauf si l'agent est en mode « auto » ET que la réponse passe les contrôles de sécurité. */

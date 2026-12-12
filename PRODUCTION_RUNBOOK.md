@@ -64,7 +64,7 @@ Before confirming a refund to a customer, verify the refund in Stripe and then v
 
 A market is not considered open merely because `ship_enabled` is true.
 
-For checkout eligibility, the country must be explicitly sell-enabled and have all required market readiness statuses in an approved/legacy state. New countries should remain disabled until tax, shipping, compliance, pricing and payment decisions are complete.
+For checkout eligibility, the country must be explicitly sell-enabled and have all required market readiness statuses in an approved/legacy state. New countries should remain disabled until tax, shipping, compliance, pricing and payment decisions are complete. A supplier saying it can arrange transport in principle is not sufficient evidence: verify destination coverage, carrier/method, final quote, delivery estimate, customs/import duties, returns route and product restrictions for the exact supplier, variant and address. Do not bulk-enable 190+ countries; approve each market only after those checks. Stripe Tax remains disabled at the owner's request; this does not itself establish that no taxes are due or remove the seller's obligations.
 
 ## 7. Catalog incident response
 
@@ -104,13 +104,15 @@ Before applying a migration to production:
 5. Apply one approved migration at a time, capture its result, then verify schema, RLS/grants, health, checkout guards and existing orders before proceeding. Do not run DML against customer orders as a test.
 6. If any result differs from the preflight, stop. Do not blindly rerun a partially applied migration or roll back application code independently of schema state.
 
-For `20261212150000_checkout_guards.sql` specifically, verify the `orders.product_id`/`order_items.product_id` relationships, the `deliverables` bucket privacy, service-role access to `storage.objects` and `product_deliverables`, trigger/RPC ownership and privileges, plus the exact `create_cart_order` function signature before deployment. Run its rollback only after assessing pending orders and application compatibility. Its addition here is local and has **not** been applied to production.
+The `20261212145541_checkout_guards.sql` file is aligned with the migration already applied to production project `guedhfqivccvoveeqtch` as version `20261212145541` (`checkout_guards`). Production read-only checks confirmed the checkout guard functions and trigger are present; service-role-only release privileges were verified in the earlier preflight.
+
+The wholesale/mixed-variant migration `20261212160000_wholesale_variant_cart.sql` and supplier freight configuration migration `20261212170000_supplier_shipping_services.sql` are local changes and have **not** been applied to production. Before release, run the migration preflight above and test variant aggregation, quantity caps, tier pricing, stock reservation, configured freight calculations, approved-market enforcement, Stripe totals and rollback on a staging database. Do not deploy the application code that queries these new fields/tables before its schema migrations are safely applied. No tariff is seeded or enabled by these migrations.
 
 ## 11. Launch checklist for this audited instance
 
 Keep physical sales disabled and do not publish the draft digital test product until the owner has:
 
-- supplied accurate seller identity, legal form, registration number, postal address, public legal e-mail and director details; had the legal pages and CGV reviewed for the actual jurisdiction and business model;
+- the owner has confirmed a UK sole-trader status and that the supplied Manchester address may be used for this individual; complete the production legal fields only after confirming the exact legal name and public contact e-mail. The address document's company number belongs to a separate entity and must not be assigned to the individual. Review registrations, tax duties and all legal drafts for the actual business model before treating them as final;
 - decided whether the current Vercel Hobby subscription and intended commercial activity are compatible with the provider's current terms, and whether the required support/usage limits are acceptable;
 - configured production-only `LEGAL_*`, Resend sender/domain authentication, Turnstile, stable `IP_HASH_SALT`, and the approved Stripe Live API/webhook configuration; never copy test secrets into production or expose server secrets in client variables;
 - configured Supabase Auth's custom SMTP, production sender, callback allowlist and localized templates/rate limits if customer sign-in is part of launch;

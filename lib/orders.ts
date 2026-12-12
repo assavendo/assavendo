@@ -92,7 +92,7 @@ export async function sendCartOrderEmail(db: Db, orderId: string): Promise<boole
   const service = items.some((i) => i.kind === "service");
   const html = `<p>Merci pour votre confiance.</p><p>Votre commande <strong>${esc(o.order_number ?? "")}</strong> est confirmée.</p>
 <table style="border-collapse:collapse;width:100%" cellpadding="6"><thead><tr><th style="text-align:left">Article</th><th>Qté</th><th style="text-align:right">Total</th></tr></thead><tbody>${rows}</tbody></table>
-<p>${o.shipping_cents ? `Livraison : ${eur(o.shipping_cents)}<br>` : ""}<strong>Total TTC : ${eur(o.amount_cents)}</strong></p>
+<p>${o.shipping_cents ? `Livraison : ${eur(o.shipping_cents)}<br>` : ""}<strong>Total payé : ${eur(o.amount_cents)}</strong></p>
 ${downloads ? `<p>Vos fichiers :</p><ul>${downloads}</ul><p>Ces liens sont personnels : conservez-les précieusement.</p>` : ""}
 ${service ? "<p>Nous vous contacterons pour organiser votre prestation.</p>" : ""}
 ${physical ? "<p>Nous préparons l'expédition et vous écrivons dès que le colis est parti, avec le suivi.</p>" : ""}
@@ -107,7 +107,7 @@ Votre commande ${o.order_number ?? ""} est confirmée.
 
 ${textItems}
 
-${o.shipping_cents ? `Livraison : ${eur(o.shipping_cents)}\n` : ""}Total TTC : ${eur(o.amount_cents)}
+${o.shipping_cents ? `Livraison : ${eur(o.shipping_cents)}\n` : ""}Total payé : ${eur(o.amount_cents)}
 ${textDownloads ? `\nVos fichiers :\n${textDownloads}\n` : ""}${service ? "\nNous vous contacterons pour organiser votre prestation.\n" : ""}${physical ? "\nNous préparons l'expédition et vous écrirons dès que le colis sera parti.\n" : ""}
 
 Suivre ma commande : ${siteUrl}/commande/${o.access_token}

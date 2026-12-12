@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 import { getRatesToEur, toEurCents } from "@/lib/dropship/fx";
 import { quoteSupplierShipping } from "@/lib/dropship/connector";
 import type { AdapterShippingOption } from "@/lib/dropship/adapters/types";
+import { quoteConfiguredTariff } from "@/lib/dropship/tariffs";
 
 export async function getShippingMarkets() {
   const { data, error } = await supabaseAdmin().from("markets")
@@ -166,12 +167,81 @@ async function normalizeOptions(
     priceCents: Math.max(1, toEurCents(Math.round(row.totalUsd * 100), "USD", rates)),
     snapshot: {
       connectionId,
-      sourceCountry: String(base.connection.config?.cj_from_country_code ?? "CN").toUpperCase(),
+      sourceCountry: String(
+        row.raw && typeof row.raw === "object" && "originCountry" in row.raw
+          ? (row.raw as Record<string, unknown>).originCountry
+          : base.connection.config?.cj_from_country_code ?? "CN",
+      ).toUpperCase(),
       destinationCountry, weightG: base.weightG, volumeCm3: base.volumeCm3, wrapWeightG: base.wrapWeightG,
       totalGoodsAmountEur: base.totalGoodsAmountEur, quotedAt: new Date().toISOString(),
       providerOption: row,
     },
   }));
+}
+
+async function configuredShippingOptions(
+  connectionId: string,
+  destinationCountry: string,
+  base: { connection: any; weightG: number; volumeCm3: number; wrapWeightG: number; totalGoodsAmountEur: number },
+): Promise<CheckoutShippingOption[]> {
+  const { data, error } = await supabaseAdmin().from("supplier_shipping_services")
+    .select("id,code,name,mode,origin_country,destination_countries,calculation_basis,unit_rate,currency,billing_increment,minimum_charge,max_billable_quantity,min_days,max_days")
+    .eq("supplier_connection_id", connectionId)
+    .eq("enabled", true);
+  if (error) throw new Error("Impossible de vérifier les tarifs de transport configurés.");
+  const services = (data ?? []).filter((row) => Array.isArray(row.destination_countries)
+    && row.destination_countries.includes(destinationCountry));
+  if (!services.length) return [];
+
+  const fx = await getRatesToEur([...new Set([...services.map((service) => String(service.currency)), "USD"])]);
+  const rows: AdapterShippingOption[] = [];
+  for (const service of services) {
+    let quote: ReturnType<typeof quoteConfiguredTariff>;
+    try {
+      quote = quoteConfiguredTariff({
+        calculation_basis: service.calculation_basis,
+        unit_rate: Number(service.unit_rate),
+        billing_increment: Number(service.billing_increment),
+        minimum_charge: Number(service.minimum_charge),
+        max_billable_quantity: service.max_billable_quantity == null ? null : Number(service.max_billable_quantity),
+      }, { weightG: base.weightG + base.wrapWeightG, volumeCm3: base.volumeCm3 });
+    } catch {
+      // A package outside one carrier's configured limits only removes that method.
+      continue;
+    }
+    const eurCents = toEurCents(Math.round(quote.amount * 100), service.currency, fx);
+    const totalUsd = eurCents / 100 * fx.USD.rate;
+    rows.push({
+      code: String(service.code),
+      logisticsName: String(service.name),
+      label: `${service.name} · ${service.min_days}–${service.max_days} jours`,
+      channelId: String(service.id),
+      optionId: String(service.code),
+      priceUsd: totalUsd,
+      taxesUsd: 0,
+      clearanceUsd: 0,
+      tariffUsd: 0,
+      totalUsd,
+      minDays: Number(service.min_days),
+      maxDays: Number(service.max_days),
+      requirements: [],
+      raw: {
+        configuredServiceId: service.id,
+        mode: service.mode,
+        originCountry: service.origin_country,
+        destinationCountry,
+        currency: service.currency,
+        amount: quote.amount,
+        calculationBasis: service.calculation_basis,
+        actualQuantity: quote.actualQuantity,
+        billedQuantity: quote.billedQuantity,
+        unitRate: Number(service.unit_rate),
+        billingIncrement: Number(service.billing_increment),
+        minimumCharge: Number(service.minimum_charge),
+      },
+    });
+  }
+  return normalizeOptions(connectionId, destinationCountry, base, rows);
 }
 
 export async function quoteCartShippingOptions(
@@ -180,11 +250,17 @@ export async function quoteCartShippingOptions(
   const country = destinationCountry.trim().toUpperCase();
   const base = await resolveShippingContext(cart, country, shipping);
   if (!base) return [];
+  if (!(await getShippingMarkets()).some((market) => market.code === country)) {
+    throw new DeliveryError("La destination n’est pas actuellement autorisée pour la vente et la livraison.");
+  }
   const adapter = String(base.connection.adapter ?? "").toLowerCase();
   const provider = String(base.connection.provider_key ?? "").toLowerCase();
+  const configured = await configuredShippingOptions(base.connection.id, country, base);
   if (!adapter.includes("cj") && provider !== "cj_dropshipping") {
-    throw new Error("Le calcul logistique dynamique n’est pas disponible pour le fournisseur de ce panier.");
+    if (!configured.length) throw new Error("Aucune méthode de livraison configurée et validée n’est disponible pour ce fournisseur et cette destination.");
+    return configured.filter((option) => option.code.length <= 120);
   }
+
   const fx = await getRatesToEur(["USD"]);
   const rows = await quoteSupplierShipping(base.connection.id, {
     destinationCountry: country,
@@ -198,9 +274,10 @@ export async function quoteCartShippingOptions(
     productProperties: base.productProperties,
     shipping: base.shipping,
   });
-  const options = await normalizeOptions(base.connection.id, country, base, rows);
+  const providerOptions = await normalizeOptions(base.connection.id, country, base, rows);
+  const options = [...configured, ...providerOptions].filter((option) => option.code.length <= 120);
   if (!options.length) throw new Error("Aucune méthode de livraison valide n’est disponible pour cette destination et ce panier.");
-  return options.filter((option) => option.code.length <= 120);
+  return options;
 }
 
 export async function revalidateCartShippingSelection(

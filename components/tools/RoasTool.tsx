@@ -13,7 +13,7 @@ export default function RoasTool() {
     <div>
       <p className="alert note">Valeurs de départ : données d'exemple, à remplacer par les vôtres.</p>
       <div className="grid2" style={{ marginTop: "1rem" }}>
-        <Num label="Prix de vente TTC" suffix="€" value={s.price} set={bind("price")} step={0.5} />
+        <Num label="Prix de vente affiché" suffix="€" value={s.price} set={bind("price")} step={0.5} />
         <Num label="Coût du produit" suffix="€" value={s.productCost} set={bind("productCost")} step={0.5} />
         <Num label="Livraison à votre charge" suffix="€" value={s.shipping} set={bind("shipping")} step={0.5} />
         <Num label="Frais de paiement" suffix="%" value={s.paymentFeePct} set={bind("paymentFeePct")} step={0.1} />
@@ -39,7 +39,7 @@ export default function RoasTool() {
             cta="Faire analyser mes campagnes"
             report={[
               "Simulation de rentabilité publicitaire",
-              `Prix de vente TTC : ${money(s.price)}`,
+              `Prix de vente affiché : ${money(s.price)}`,
               `Coût produit : ${money(s.productCost)} · Livraison : ${money(s.shipping)}`,
               `Frais de paiement : ${s.paymentFeePct}% + ${money(s.paymentFeeFixed)}`,
               `Taux de retour : ${s.returnRatePct}% · Budget mensuel : ${money(s.monthlyBudget)}`,

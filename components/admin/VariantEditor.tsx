@@ -23,7 +23,7 @@ function VariantRow({ productId, variant }: { productId: string; variant: Varian
         <input type="hidden" name="product_id" value={productId} />
         <label className="field">Libellé<input className="input" name="label" defaultValue={variant.label} maxLength={160} required /></label>
         <label className="field">SKU<input className="input" name="sku" defaultValue={variant.sku ?? ""} maxLength={64} /></label>
-        <label className="field">Prix TTC (vide = prix produit)<input className="input" type="number" min="0" step="0.01" name="price" defaultValue={eurValue(variant.price_cents)} /></label>
+        <label className="field">Prix unitaire en € (vide = prix produit)<input className="input" type="number" min="0" step="0.01" name="price" defaultValue={eurValue(variant.price_cents)} /></label>
         <label className="field">Stock<input className="input" type="number" min="0" max="1000000" name="stock_qty" defaultValue={variant.stock_qty} required /></label>
         <label className="field">Ordre<input className="input" type="number" min="0" max="100000" name="sort" defaultValue={variant.sort} required /></label>
         <label className="field full">Options (JSON objet)
@@ -55,7 +55,7 @@ function NewVariant({ productId, nextSort }: { productId: string; nextSort: numb
       <input type="hidden" name="product_id" value={productId} />
       <label className="field">Libellé<input className="input" name="label" placeholder="Noir · M" maxLength={160} required /></label>
       <label className="field">SKU<input className="input" name="sku" placeholder="SKU-001" maxLength={64} /></label>
-      <label className="field">Prix TTC (vide = prix produit)<input className="input" type="number" min="0" step="0.01" name="price" /></label>
+      <label className="field">Prix unitaire en € (vide = prix produit)<input className="input" type="number" min="0" step="0.01" name="price" /></label>
       <label className="field">Stock<input className="input" type="number" min="0" max="1000000" name="stock_qty" defaultValue="0" required /></label>
       <label className="field">Ordre<input className="input" type="number" min="0" max="100000" name="sort" defaultValue={nextSort} required /></label>
       <label className="field full">Options (JSON objet)

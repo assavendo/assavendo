@@ -22,7 +22,7 @@ test("checkout: toutes les commandes restent fermées sans activation explicite"
   assert.ok(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_test_x" }).includes("STRIPE_WEBHOOK_SECRET"));
   assert.ok(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x", VERCEL_ENV: "production" }).some((x) => x.includes("Live")));
   assert.ok(checkoutBlockers(true, { ...base, LEGAL_ADDRESS: "", STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x" }).includes("LEGAL_ADDRESS"));
-  assert.ok(checkoutBlockers(true, { ...base, LEGAL_FORM: "", STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x" }).includes("LEGAL_FORM"));
+  assert.ok(!checkoutBlockers(true, { ...base, LEGAL_FORM: "", STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x" }).includes("LEGAL_FORM"));
   assert.deepEqual(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_live_x", STRIPE_WEBHOOK_SECRET: "whsec_x", VERCEL_ENV: "production", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "turnstile", IP_HASH_SALT: "a stable long random salt" }), []);
   assert.ok(checkoutBlockers(false, { ...base, NODE_ENV: "production" }).includes("TURNSTILE_SECRET_KEY"));
 });

@@ -112,11 +112,15 @@ The two additive production migrations were applied via Supabase on project `gue
 
 ## 11. Launch checklist for this audited instance
 
+The owner explicitly requested opening physical sales on 2026-12-12. The gate remains closed until the objective blockers below are resolved; owner approval alone is not evidence that checkout, delivery, price, or legal information is ready.
+
+Live-state audit on 2026-12-12: one physical supplier product is published in the database, with 18 available supplier mappings, all restricted to France. The sole CJdropshipping connection is marked healthy but fulfillment is manual and automatic supplier orders are disabled. There are zero configured supplier shipping services. Of nine markets, only France is sell-enabled (legacy readiness statuses); the other eight have pending readiness checks. The published product is not visible on the live storefront while physical sales are gated, and commerce checkout remains disabled. Stripe Tax remains disabled. The seller's full legal name, public contact e-mail and configured address are not available in production; the three legal pages remain drafts. Do not bulk-enable worldwide destinations or open checkout until every market, supplier route, price, return path, legal field and payment/webhook is actually verified.
+
 Keep physical sales disabled and do not publish the draft digital test product until the owner has:
 
 - the owner has confirmed a UK sole-trader status and that the supplied Manchester address may be used for this individual; complete the production legal fields only after confirming the exact legal name and public contact e-mail. The address document's company number belongs to a separate entity and must not be assigned to the individual. Review registrations, tax duties and all legal drafts for the actual business model before treating them as final;
 - decided whether the current Vercel Hobby subscription and intended commercial activity are compatible with the provider's current terms, and whether the required support/usage limits are acceptable;
-- configured production-only `LEGAL_*`, Resend sender/domain authentication, Turnstile and stable `IP_HASH_SALT`; keep `COMMERCE_CHECKOUT_ENABLED=false` until the owner explicitly approves opening orders, and never copy test Stripe secrets into production or expose server secrets in client variables;
+- configured the remaining production `LEGAL_NAME`, `LEGAL_ADDRESS` and `LEGAL_EMAIL` from owner-approved values (country GB and individual sole-trader form are confirmed; no company number or VAT number is to be invented), Resend sender/domain authentication, Turnstile and stable `IP_HASH_SALT`; keep `COMMERCE_CHECKOUT_ENABLED=false` until the recorded launch blockers are cleared, and never copy test Stripe secrets into production or expose server secrets in client variables;
 - configured Supabase Auth's custom SMTP, production sender, callback allowlist and localized templates/rate limits if customer sign-in is part of launch;
 - chosen the actual initial product, verified supplier rights/quality, consumer disclosures, tax and pricing/margin, shipping/returns/warranty, and enabled only countries that are genuinely approved;
 - run the required backup and migration preflight above, then deployed the reviewed code and migration through the normal protected release process;

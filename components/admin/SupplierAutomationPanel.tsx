@@ -10,6 +10,8 @@ import {
   deleteSupplierMapping,
   retrySupplierOrder,
   recordManualSupplierOrder,
+  saveSupplierShippingService,
+  deleteSupplierShippingService,
 } from "@/app/actions/supplier-automation";
 import { SUPPLIER_PROVIDERS, getSupplierProvider } from "@/lib/dropship/providers";
 
@@ -67,6 +69,26 @@ type Mapping = {
   destination_countries?: string[];
   products: { title: string; sku: string | null } | null;
   product_variants: { label: string; sku: string | null } | null;
+};
+
+type ShippingService = {
+  id: string;
+  supplier_connection_id: string;
+  code: string;
+  name: string;
+  mode: "air" | "sea" | "road" | "rail" | "other";
+  origin_country: string;
+  destination_countries: string[];
+  calculation_basis: "kg" | "cbm";
+  unit_rate: number;
+  currency: "USD" | "EUR" | "GBP";
+  billing_increment: number;
+  minimum_charge: number;
+  max_billable_quantity: number | null;
+  min_days: number;
+  max_days: number;
+  terms_confirmed: boolean;
+  enabled: boolean;
 };
 
 type SupplierOrder = {
@@ -275,7 +297,42 @@ function ConnectionForm({ c }: { c?: Connection }) {
   </form>;
 }
 
-export function SupplierAutomationPanel({ connections, mappings, orders, products, variants, providers }: { connections: Connection[]; mappings: Mapping[]; orders: SupplierOrder[]; products: ProductOption[]; variants: VariantOption[]; providers: any[] }) {
+function ShippingServiceForm({ connections, service }: { connections: Connection[]; service?: ShippingService }) {
+  return <form action={saveSupplierShippingService} className="saw-form">
+    {service ? <input type="hidden" name="id" value={service.id}/> : null}
+    <div className="saw-two">
+      <label><div className="saw-label">Fournisseur</div><select className="saw-select" name="supplier_connection_id" defaultValue={service?.supplier_connection_id ?? ""} required><option value="" disabled>Choisir un fournisseur</option>{connections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label><div className="saw-label">Code interne</div><input className="saw-input" name="code" defaultValue={service?.code ?? ""} placeholder="air-cn-tz" pattern="[a-z0-9][a-z0-9_-]{1,79}" required/></label>
+    </div>
+    <div className="saw-two">
+      <label><div className="saw-label">Nom affiché au client</div><input className="saw-input" name="name" defaultValue={service?.name ?? ""} placeholder="Aérien standard" required/></label>
+      <label><div className="saw-label">Mode</div><select className="saw-select" name="mode" defaultValue={service?.mode ?? "air"}><option value="air">Aérien</option><option value="sea">Maritime</option><option value="road">Routier</option><option value="rail">Ferroviaire</option><option value="other">Autre</option></select></label>
+    </div>
+    <div className="saw-two">
+      <label><div className="saw-label">Pays d’origine (ISO-2)</div><input className="saw-input" name="origin_country" defaultValue={service?.origin_country ?? ""} placeholder="CN" minLength={2} maxLength={2} pattern="[A-Za-z]{2}" required/></label>
+      <label><div className="saw-label">Destinations (codes ISO-2, séparés par virgules)</div><input className="saw-input" name="destination_countries" defaultValue={service?.destination_countries.join(",") ?? ""} placeholder="TZ,KE" required/></label>
+    </div>
+    <div className="saw-three">
+      <label><div className="saw-label">Facturation par</div><select className="saw-select" name="calculation_basis" defaultValue={service?.calculation_basis ?? "kg"}><option value="kg">kg réel</option><option value="cbm">CBM</option></select></label>
+      <label><div className="saw-label">Tarif unitaire</div><input className="saw-input" name="unit_rate" type="number" min="0.0001" max="1000000" step="0.0001" defaultValue={service?.unit_rate ?? ""} required/></label>
+      <label><div className="saw-label">Devise du tarif</div><select className="saw-select" name="currency" defaultValue={service?.currency ?? "USD"}><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select></label>
+    </div>
+    <div className="saw-three">
+      <label><div className="saw-label">Incrément facturable (kg ou CBM)</div><input className="saw-input" name="billing_increment" type="number" min="0.000001" max="100000" step="0.000001" defaultValue={service?.billing_increment ?? ""} required/></label>
+      <label><div className="saw-label">Minimum facturé ({service?.currency ?? "USD"})</div><input className="saw-input" name="minimum_charge" type="number" min="0" max="1000000" step="0.01" defaultValue={service?.minimum_charge ?? ""} required/></label>
+      <label><div className="saw-label">Maximum poids/volume facturable (facultatif)</div><input className="saw-input" name="max_billable_quantity" type="number" min="0.000001" step="0.000001" defaultValue={service?.max_billable_quantity ?? ""} placeholder="Sans limite configurée"/></label>
+    </div>
+    <div className="saw-two">
+      <label><div className="saw-label">Délai minimum (jours)</div><input className="saw-input" name="min_days" type="number" min="0" max="365" defaultValue={service?.min_days ?? ""} required/></label>
+      <label><div className="saw-label">Délai maximum (jours)</div><input className="saw-input" name="max_days" type="number" min="0" max="365" defaultValue={service?.max_days ?? ""} required/></label>
+    </div>
+    <label className="saw-check"><input type="checkbox" name="terms_confirmed" defaultChecked={false}/><span>Je confirme que le tarif, les incréments/minimums, les délais et la couverture de ces destinations sont confirmés auprès du transporteur.</span></label>
+    <label className="saw-check"><input type="checkbox" name="enabled" defaultChecked={service?.enabled ?? false}/><span>Activer au checkout uniquement si ces pays sont déjà autorisés sur la boutique.</span></label>
+    <button className="saw-btn saw-btn-primary" type="submit">{service ? "Enregistrer le service" : "Ajouter le service (désactivé par défaut)"}</button>
+  </form>;
+}
+
+export function SupplierAutomationPanel({ connections, mappings, orders, products, variants, providers, shippingServices }: { connections: Connection[]; mappings: Mapping[]; orders: SupplierOrder[]; products: ProductOption[]; variants: VariantOption[]; providers: any[]; shippingServices: ShippingService[] }) {
   return <section className="saw"><style>{css}</style>
     <header className="saw-head"><div className="saw-k">Supplier Control Plane · multi-fournisseurs</div><h2>Réseau fournisseurs mondial · stock · prix · commandes</h2><p>Un seul contrôle central pour plusieurs fournisseurs, avec profils d’intégration, capacités, mapping SKU, priorités de routage par pays, synchronisation du stock/prix et exécution des commandes. Les fournisseurs sans API publique sont conservés en mode feed, partenaire ou plateforme gérée au lieu d’une fausse API directe.</p></header>
     <div className="saw-grid">
@@ -298,6 +355,19 @@ export function SupplierAutomationPanel({ connections, mappings, orders, product
             <details style={{marginTop:10}}><summary style={{fontSize:".58rem",color:"rgba(255,255,255,.36)",cursor:"pointer"}}>Modifier</summary><div style={{marginTop:10}}><ConnectionForm c={c}/></div></details>
             <div className="saw-meta" style={{marginTop:9}}>Webhook : <span className="saw-code">/api/dropship/webhook/{c.id}</span></div>
           </article>) : <div className="saw-empty">Aucune connexion fournisseur.</div>}
+        </div>
+        <div className="saw-section">
+          <div className="saw-title"><h3>Services de transport par fournisseur</h3><span className="saw-pill">{shippingServices.length}</span></div>
+          <p className="saw-help">Ajoutez chaque tarif confirmé manuellement. Le calcul utilise le poids réel en kg ou le volume en CBM, arrondit à l’incrément saisi et applique le minimum saisi. Aucun tarif ou pays n’est prérempli ni activé par défaut.</p>
+          <ShippingServiceForm connections={connections}/>
+          <div className="saw-list" style={{marginTop:12}}>
+            {shippingServices.length ? shippingServices.map((service) => <article className="saw-card" key={service.id}>
+              <div className="saw-card-top"><div><h4>{service.name} · {service.mode}</h4><div className="saw-meta">{connections.find((c) => c.id === service.supplier_connection_id)?.name ?? "Fournisseur"} · {service.origin_country} → {service.destination_countries.join(", ")} · {service.unit_rate} {service.currency}/{service.calculation_basis === "kg" ? "kg" : "CBM"} · incrément {service.billing_increment} · minimum {service.minimum_charge} {service.currency} · {service.min_days}–{service.max_days} jours</div></div><span className={"saw-status "+(service.enabled ? "ok":"off")}>{service.enabled ? "Actif":"Désactivé"}</span></div>
+              {!service.terms_confirmed ? <div className="saw-meta" style={{color:"#ffe09a"}}>Tarif/conditions non confirmés — activation bloquée tant que non confirmé.</div> : null}
+              <details style={{marginTop:10}}><summary style={{fontSize:".58rem",color:"rgba(255,255,255,.36)",cursor:"pointer"}}>Modifier les règles de ce service</summary><div style={{marginTop:10}}><ShippingServiceForm connections={connections} service={service}/></div></details>
+              <div className="saw-actions"><form action={deleteSupplierShippingService}><input type="hidden" name="id" value={service.id}/><button className="saw-btn saw-btn-danger">Supprimer le service</button></form></div>
+            </article>) : <div className="saw-empty">Aucun tarif de transport configuré.</div>}
+          </div>
         </div>
       </div>
       <div className="saw-pane">

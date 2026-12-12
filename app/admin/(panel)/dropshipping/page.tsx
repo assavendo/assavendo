@@ -13,6 +13,7 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
   const [
     importsResult,
     connectionsResult,
+    shippingServicesResult,
     mappingsResult,
     supplierOrdersResult,
     productsResult,
@@ -25,6 +26,9 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
       .limit(60),
     db.from("supplier_connections")
       .select("id,name,base_url,enabled,auto_order_enabled,fulfillment_mode,webhook_enabled,sync_interval_seconds,status,last_sync_at,last_success_at,last_error,config,inventory_method,inventory_path,inventory_response_path,inventory_sku_path,inventory_qty_path,inventory_price_path,inventory_currency_path,inventory_available_path,order_method,order_path,order_response_id_path,order_status_path,order_tracking_number_path,order_tracking_url_path,order_payload_template,auth_header,auth_prefix,provider_key,integration_mode,docs_url,provider_capabilities,sandbox_enabled")
+      .order("created_at", { ascending: false }),
+    db.from("supplier_shipping_services")
+      .select("id,supplier_connection_id,code,name,mode,origin_country,destination_countries,calculation_basis,unit_rate,currency,billing_increment,minimum_charge,max_billable_quantity,min_days,max_days,terms_confirmed,enabled")
       .order("created_at", { ascending: false }),
     db.from("product_supplier_mappings")
       .select("id,supplier_connection_id,product_id,variant_id,external_sku,auto_reprice,reprice_mode,supplier_cost_cents,supplier_qty,available,last_synced_at,priority,destination_countries,products(title,sku),product_variants(label,sku)")
@@ -51,7 +55,7 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
       .order("name"),
   ]);
 
-  const panelError = connectionsResult.error || mappingsResult.error || supplierOrdersResult.error || productsResult.error || variantsResult.error || providersResult.error;
+  const panelError = connectionsResult.error || shippingServicesResult.error || mappingsResult.error || supplierOrdersResult.error || productsResult.error || variantsResult.error || providersResult.error;
   return <div>
     {sp.ok ? <p className="alert alert-ok" role="status">{sp.ok}</p> : null}
     {sp.erreur ? <p className="alert alert-err" role="alert">{sp.erreur}</p> : null}
@@ -59,6 +63,7 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
     {panelError ? <p className="alert alert-err" role="alert">Lecture du centre d'automatisation fournisseur partiellement indisponible.</p> : null}
     <SupplierAutomationPanel
       connections={(connectionsResult.data ?? []) as never}
+      shippingServices={(shippingServicesResult.data ?? []) as never}
       mappings={(mappingsResult.data ?? []) as never}
       orders={(supplierOrdersResult.data ?? []) as never}
       products={(productsResult.data ?? []) as never}

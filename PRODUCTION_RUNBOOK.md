@@ -64,7 +64,7 @@ Before confirming a refund to a customer, verify the refund in Stripe and then v
 
 A market is not considered open merely because `ship_enabled` is true.
 
-For checkout eligibility, the country must be explicitly sell-enabled and have all required market readiness statuses in an approved/legacy state. New countries should remain disabled until tax, shipping, compliance, pricing and payment decisions are complete.
+For checkout eligibility, the country must be explicitly sell-enabled and have all required market readiness statuses in an approved/legacy state. New countries should remain disabled until tax, shipping, compliance, pricing and payment decisions are complete. A supplier saying it can arrange transport in principle is not sufficient evidence: verify destination coverage, carrier/method, final quote, delivery estimate, customs/import duties, returns route and product restrictions for the exact supplier, variant and address. Do not bulk-enable 190+ countries; approve each market only after those checks. Stripe Tax remains disabled at the owner's request; this does not itself establish that no taxes are due or remove the seller's obligations.
 
 ## 7. Catalog incident response
 
@@ -104,15 +104,19 @@ Before applying a migration to production:
 5. Apply one approved migration at a time, capture its result, then verify schema, RLS/grants, health, checkout guards and existing orders before proceeding. Do not run DML against customer orders as a test.
 6. If any result differs from the preflight, stop. Do not blindly rerun a partially applied migration or roll back application code independently of schema state.
 
-For `20261212150000_checkout_guards.sql` specifically, verify the `orders.product_id`/`order_items.product_id` relationships, the `deliverables` bucket privacy, service-role access to `storage.objects` and `product_deliverables`, trigger/RPC ownership and privileges, plus the exact `create_cart_order` function signature before deployment. Run its rollback only after assessing pending orders and application compatibility. Its addition here is local and has **not** been applied to production.
+The `20261212145541_checkout_guards.sql` file is aligned with the migration already applied to production project `guedhfqivccvoveeqtch` as version `20261212145541` (`checkout_guards`). Production read-only checks confirmed the checkout guard functions and trigger are present; service-role-only release privileges were verified in the earlier preflight.
+
+Production migration record for the wholesale/freight release (2026-12-12): preflight confirmed one `create_cart_order(jsonb,text,text,text,boolean,text,integer,jsonb,integer,text,text,jsonb)` overload with the exact 12-argument identity, `anon` cannot execute it, and `service_role` can. The `wholesale_tiers` column and freight table were absent. GitHub CI passed the full disposable-Postgres migration/seed/RLS/concurrency/rollback suite before release. The separate `assavendo-test` Supabase project is still empty, so no Supabase-hosted staging run was done.
+
+The two additive production migrations were applied via Supabase on project `guedhfqivccvoveeqtch`: repository `20261212181154_wholesale_variant_cart.sql` is recorded as migration name `20261212160000_wholesale_variant_cart`; repository `20261212181206_supplier_shipping_services.sql` is recorded as `20261212170000_supplier_shipping_services`. Post-apply read-only checks confirmed the wholesale column, freight table, freight-table RLS, zero freight rows, `enabled` defaulting to false, and the service-role-only checkout RPC grant. No tariff, destination, or shipping service was seeded or enabled. **A pre-migration backup/PITR snapshot was not taken before these two writes; record this as a process exception and verify the current backup/restore point before any further production schema change.**
 
 ## 11. Launch checklist for this audited instance
 
 Keep physical sales disabled and do not publish the draft digital test product until the owner has:
 
-- supplied accurate seller identity, legal form, registration number, postal address, public legal e-mail and director details; had the legal pages and CGV reviewed for the actual jurisdiction and business model;
+- the owner has confirmed a UK sole-trader status and that the supplied Manchester address may be used for this individual; complete the production legal fields only after confirming the exact legal name and public contact e-mail. The address document's company number belongs to a separate entity and must not be assigned to the individual. Review registrations, tax duties and all legal drafts for the actual business model before treating them as final;
 - decided whether the current Vercel Hobby subscription and intended commercial activity are compatible with the provider's current terms, and whether the required support/usage limits are acceptable;
-- configured production-only `LEGAL_*`, Resend sender/domain authentication, Turnstile, stable `IP_HASH_SALT`, and the approved Stripe Live API/webhook configuration; never copy test secrets into production or expose server secrets in client variables;
+- configured production-only `LEGAL_*`, Resend sender/domain authentication, Turnstile and stable `IP_HASH_SALT`; keep `COMMERCE_CHECKOUT_ENABLED=false` until the owner explicitly approves opening orders, and never copy test Stripe secrets into production or expose server secrets in client variables;
 - configured Supabase Auth's custom SMTP, production sender, callback allowlist and localized templates/rate limits if customer sign-in is part of launch;
 - chosen the actual initial product, verified supplier rights/quality, consumer disclosures, tax and pricing/margin, shipping/returns/warranty, and enabled only countries that are genuinely approved;
 - run the required backup and migration preflight above, then deployed the reviewed code and migration through the normal protected release process;

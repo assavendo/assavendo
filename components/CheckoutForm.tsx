@@ -75,7 +75,7 @@ export function CheckoutForm({ hasPaidDigital, country, buyerCountry, shippingOp
         <dl aria-live="polite">
           <div><dt>Sous-total</dt><dd>{eur(subtotalCents)}</dd></div>
           {selected ? <div><dt>Livraison</dt><dd>{selected.priceCents ? eur(selected.priceCents) : "Offerte"}</dd></div> : null}
-          <div className="grand"><dt>Total TTC</dt><dd>{eur(totalCents)}</dd></div>
+          <div className="grand"><dt>Total de la commande</dt><dd>{eur(totalCents)}</dd></div>
         </dl>
         <p><Link href="/panier">← Modifier le panier</Link></p>
       </aside>

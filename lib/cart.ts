@@ -6,10 +6,11 @@ import { DataUnavailable, fetchStoreProducts } from "./data";
 import { isSupabaseConfigured } from "./env";
 import { supabasePublic } from "./supabase/server";
 import type { Product, Variant } from "./types";
+import { wholesaleTierForQuantity, wholesaleUnitPrice } from "./wholesale";
 
 export type CartLine = { p: string; v?: string; q: number };
 const NAME = "av_cart", COUNT = "av_cart_n", CHECKOUT = "av_checkout";
-export const MAX_LINES = 20, MAX_QTY = 10;
+export const MAX_LINES = 20, MAX_QTY = 100;
 const lineSchema = z.object({ p: z.string().uuid(), v: z.string().uuid().optional(), q: z.number().int().min(1).max(MAX_QTY) });
 
 export async function readCart(): Promise<CartLine[]> {
@@ -34,7 +35,7 @@ export async function isCurrentCheckout(sessionId: string) {
 }
 
 export type CartItem = {
-  line: CartLine; product: Product; variant: Variant | null; unit: number; total: number; maxQty: number; issue: string | null;
+  line: CartLine; product: Product; variant: Variant | null; unit: number; baseUnit: number; discountPercent: number; total: number; maxQty: number; issue: string | null;
 };
 export type CartDetail = { items: CartItem[]; unavailable: CartLine[]; subtotal: number; shipping: number; shippingDynamic: boolean; total: number; hasPhysical: boolean; hasPaidDigital: boolean; blocked: boolean };
 
@@ -53,20 +54,34 @@ export async function loadCart(lines: CartLine[]): Promise<CartDetail> {
   const V = (variantsResult.data ?? []) as Variant[];
   const unavailable: CartLine[] = [];
   const items: CartItem[] = []; const shipped = new Set<string>();
+  const quantityByProduct = new Map<string, number>();
+  const quantityByVariant = new Map<string, number>();
+  for (const line of lines) {
+    quantityByProduct.set(line.p, (quantityByProduct.get(line.p) ?? 0) + line.q);
+    const key = `${line.p}:${line.v ?? ""}`;
+    quantityByVariant.set(key, (quantityByVariant.get(key) ?? 0) + line.q);
+  }
   let subtotal = 0, shipping = 0, hasPhysical = false, shippingDynamic = false, hasPaidDigital = false, blocked = false;
   for (const line of lines) {
     const product = P.get(line.p); if (!product) { unavailable.push(line); blocked = true; continue; }
     const variants = V.filter((x) => x.product_id === product.id);
     const variant = line.v ? variants.find((x) => x.id === line.v) ?? null : null;
     let issue: string | null = null;
-    if (line.v && !variant) issue = "Cette déclinaison n'est plus disponible.";
-    else if (!line.v && product.kind === "physical" && variants.length) issue = "Choisissez une déclinaison.";
-    else if (product.kind !== "physical" && line.q !== 1) issue = "Cet article se commande en un seul exemplaire.";
+    if (product.kind === "physical" && (quantityByProduct.get(product.id) ?? 0) > MAX_QTY) issue = `Maximum ${MAX_QTY} unités par produit (variantes cumulées). Réduisez les quantités avant de commander.`;
+    if (!issue && line.v && !variant) issue = "Cette déclinaison n'est plus disponible.";
+    else if (!issue && !line.v && product.kind === "physical" && variants.length) issue = "Choisissez une déclinaison.";
+    else if (!issue && product.kind !== "physical" && line.q !== 1) issue = "Cet article se commande en un seul exemplaire.";
     const stock = product.kind !== "physical" || !product.track_stock ? Infinity : variant ? variant.stock_qty : product.stock_qty ?? 0;
-    if (!issue && stock < line.q) issue = stock <= 0 ? "Épuisé." : `Il n'en reste que ${stock}.`;
-    const unit = variant?.price_cents ?? product.price_cents;
+    const variantQty = quantityByVariant.get(`${line.p}:${line.v ?? ""}`) ?? line.q;
+    if (!issue && stock < variantQty) issue = stock <= 0 ? "Épuisé." : `Il n'en reste que ${stock} pour cette déclinaison.`;
+    const baseUnit = variant?.price_cents ?? product.price_cents;
+    const tier = product.kind === "physical" ? wholesaleTierForQuantity(product.wholesale_tiers, quantityByProduct.get(product.id) ?? line.q) : null;
+    const discountPercent = tier?.discount_percent ?? 0;
+    const unit = discountPercent ? wholesaleUnitPrice(baseUnit, discountPercent) : baseUnit;
     if (issue) blocked = true;
-    items.push({ line, product, variant, unit, total: unit * line.q, maxQty: product.kind === "physical" ? Math.min(MAX_QTY, Number.isFinite(stock) ? Math.max(stock, 1) : MAX_QTY) : 1, issue });
+    const otherProductQty = (quantityByProduct.get(product.id) ?? line.q) - line.q;
+    const productQtyCap = Math.max(1, MAX_QTY - otherProductQty);
+    items.push({ line, product, variant, unit, baseUnit, discountPercent, total: unit * line.q, maxQty: product.kind === "physical" ? Math.min(productQtyCap, Number.isFinite(stock) ? Math.max(stock, 1) : MAX_QTY) : 1, issue });
     subtotal += unit * line.q;
     if (product.kind === "physical") { hasPhysical = true; if (product.seller_type === "supplier") shippingDynamic = true; else if (!shipped.has(product.id)) { shipped.add(product.id); shipping += product.shipping_cents ?? 0; } }
     else if (product.kind === "digital" && unit > 0) hasPaidDigital = true;

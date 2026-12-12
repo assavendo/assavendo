@@ -13,6 +13,7 @@ import { syncSupplierConnection } from "@/lib/dropship/sync";
 import { getSupplierProvider } from "@/lib/dropship/providers";
 import { getSupplierAdapter } from "@/lib/dropship/adapters";
 import { loadSupplierConnection } from "@/lib/dropship/connector";
+import { shippingMarkets } from "@/lib/checkout";
 
 const connectionSchema = z.object({
   id: z.string().uuid().optional().or(z.literal("")),
@@ -77,6 +78,26 @@ const mappingSchema = z.object({
   max_retail_eur: z.preprocess((v) => v === "" || v === null || v === undefined ? undefined : Number(v), z.number().min(0.5).max(100000).optional()),
   priority: z.coerce.number().int().min(1).max(10000).default(100),
   destination_countries: z.string().optional().or(z.literal("")),
+});
+
+const shippingServiceSchema = z.object({
+  id: z.string().uuid().optional().or(z.literal("")),
+  supplier_connection_id: z.string().uuid(),
+  code: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{1,79}$/),
+  name: z.string().trim().min(2).max(120),
+  mode: z.enum(["air","sea","road","rail","other"]),
+  origin_country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/),
+  destination_countries: z.string().trim().min(2).max(1000),
+  calculation_basis: z.enum(["kg","cbm"]),
+  unit_rate: z.coerce.number().positive().max(1_000_000),
+  currency: z.enum(["USD","EUR","GBP"]),
+  billing_increment: z.coerce.number().positive().max(100_000),
+  minimum_charge: z.coerce.number().min(0).max(1_000_000),
+  max_billable_quantity: z.preprocess((v) => v === "" || v === null || v === undefined ? null : Number(v), z.number().positive().max(1_000_000).nullable()),
+  min_days: z.coerce.number().int().min(0).max(365),
+  max_days: z.coerce.number().int().min(0).max(365),
+  enabled: z.string().optional(),
+  terms_confirmed: z.string().optional(),
 });
 
 function done(message: string): never {
@@ -347,6 +368,70 @@ export async function saveSupplierMapping(form: FormData) {
     if (error) throw new Error(error.code === "23505" ? "Ce SKU fournisseur est déjà mappé à ce connecteur." : "Mapping impossible : " + error.message);
   }
   return done("Mapping fournisseur enregistré.");
+}
+
+export async function saveSupplierShippingService(form: FormData) {
+  const { user } = await requireAdmin();
+  const parsed = shippingServiceSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Service de livraison invalide.");
+  const d = parsed.data;
+  if (d.max_days < d.min_days) throw new Error("Le délai maximal doit être supérieur ou égal au délai minimal.");
+
+  const destinationCountries = [...new Set(d.destination_countries.split(/[\s,;]+/).map((v) => v.trim().toUpperCase()).filter(Boolean))];
+  if (!destinationCountries.length || destinationCountries.length > 100 || destinationCountries.some((v) => !/^[A-Z]{2}$/.test(v))) {
+    throw new Error("Indiquez des codes pays ISO à deux lettres, séparés par des virgules.");
+  }
+  const enabled = d.enabled === "on";
+  const termsConfirmed = d.terms_confirmed === "on";
+  if (enabled && !termsConfirmed) throw new Error("Confirmez les conditions du transporteur avant d’activer ce service.");
+  if (enabled) {
+    const { data: marketRows, error: marketError } = await supabaseAdmin().from("markets")
+      .select("code,name,sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status");
+    if (marketError) throw new Error("Impossible de vérifier les marchés autorisés.");
+    const approved = new Set(shippingMarkets(marketRows ?? []).map((m) => m.code));
+    const rejected = destinationCountries.filter((country) => !approved.has(country));
+    if (rejected.length) throw new Error("Service non activable : destinations non ouvertes ou non validées : " + rejected.join(", ") + ".");
+  }
+
+  const db = supabaseAdmin();
+  const { data: connection, error: connectionError } = await db.from("supplier_connections")
+    .select("id").eq("id", d.supplier_connection_id).maybeSingle();
+  if (connectionError || !connection) throw new Error("Connexion fournisseur introuvable.");
+
+  const row = {
+    supplier_connection_id: d.supplier_connection_id,
+    code: d.code,
+    name: d.name,
+    mode: d.mode,
+    origin_country: d.origin_country,
+    destination_countries: destinationCountries,
+    calculation_basis: d.calculation_basis,
+    unit_rate: d.unit_rate,
+    currency: d.currency,
+    billing_increment: d.billing_increment,
+    minimum_charge: d.minimum_charge,
+    max_billable_quantity: d.max_billable_quantity,
+    min_days: d.min_days,
+    max_days: d.max_days,
+    terms_confirmed: termsConfirmed,
+    enabled,
+  };
+  if (d.id) {
+    const { error } = await db.from("supplier_shipping_services").update(row).eq("id", d.id);
+    if (error) throw new Error("Service non enregistré : " + error.message);
+  } else {
+    const { error } = await db.from("supplier_shipping_services").insert({ ...row, created_by: user.id });
+    if (error) throw new Error(error.code === "23505" ? "Ce code de service existe déjà pour ce fournisseur." : "Service non enregistré : " + error.message);
+  }
+  return done("Service de livraison enregistré.");
+}
+
+export async function deleteSupplierShippingService(form: FormData) {
+  await requireAdmin();
+  const id = z.string().uuid().parse(form.get("id"));
+  const { error } = await supabaseAdmin().from("supplier_shipping_services").delete().eq("id", id);
+  if (error) throw new Error("Suppression du service impossible : " + error.message);
+  return done("Service de livraison supprimé.");
 }
 
 export async function deleteSupplierMapping(form: FormData) {

@@ -6,7 +6,13 @@ insert into public.products (id, slug, title, summary, kind, price_cents, status
 values ('44444444-4444-4444-4444-444444444441', 'casque-test', 'Casque de test', 'Un casque physique pour tester le panier.', 'physical', 5000, 'published', now(), true, 3, 490, 2, 4),
        ('44444444-4444-4444-4444-444444444442', 'ebook-test', 'Ebook de test', 'Un livre numérique pour tester le panier.', 'digital', 1200, 'published', now(), false, 0, 0, null, null),
        ('44444444-4444-4444-4444-444444444443', 'gratuit-test', 'Guide gratuit', 'Un guide gratuit pour tester le panier.', 'digital', 0, 'published', now(), false, 0, 0, null, null),
-       ('44444444-4444-4444-4444-444444444445', 'objet-gratuit-test', 'Objet gratuit', 'Un objet physique gratuit pour tester la collecte de livraison.', 'physical', 0, 'published', now(), false, 0, 0, null, null);
+       ('44444444-4444-4444-4444-444444444445', 'objet-gratuit-test', 'Objet gratuit', 'Un objet physique gratuit pour tester la collecte de livraison.', 'physical', 0, 'published', now(), false, 0, 0, null, null),
+       ('44444444-4444-4444-4444-444444444446', 'lot-variantes-test', 'Lot variantes test', 'Un produit de test avec remise de gros.', 'physical', 5000, 'published', now(), false, 0, 0, 2, 5);
+
+update public.products set wholesale_tiers = '[{"min_qty":5,"discount_percent":5},{"min_qty":10,"discount_percent":10}]'::jsonb where id = '44444444-4444-4444-4444-444444444446';
+insert into public.product_variants (id, product_id, label, price_cents, stock_qty, active, sort)
+values ('44444444-4444-4444-4444-444444444447', '44444444-4444-4444-4444-444444444446', 'Bleu', 2000, 50, true, 1),
+       ('44444444-4444-4444-4444-444444444448', '44444444-4444-4444-4444-444444444446', 'Rouge', 3000, 50, true, 2);
 
 select pg_temp.assert(
   (select error like '%produit physique gratuit%' from public.create_cart_order('[{"p":"44444444-4444-4444-4444-444444444445","q":1}]'::jsonb, 'gratuit-physique@exemple.fr', 'free-phys', 'v1', true, 'iphash')),
@@ -22,6 +28,17 @@ reset role;
 select pg_temp.assert((select stock_qty = 3 from public.products where slug = 'casque-test'), 'aucun stock perdu sur erreur de livrable');
 select pg_temp.assert(not exists (select 1 from public.orders where customer_email in ('missing@exemple.fr', 'gratuit-physique@exemple.fr')), 'commandes refusées non enregistrées');
 insert into storage.objects (bucket_id, name) values ('deliverables', 'e/ebook.pdf');
+
+-- Le seuil de gros additionne les variantes et le serveur recalcule la remise.
+create temp table wholesale as select * from public.create_cart_order(
+  '[{"p":"44444444-4444-4444-4444-444444444446","v":"44444444-4444-4444-4444-444444444447","q":2},{"p":"44444444-4444-4444-4444-444444444446","v":"44444444-4444-4444-4444-444444444448","q":3}]'::jsonb,
+  'gros@exemple.fr', 'v-wholesale', 'terms-v1', false, 'iphash');
+select pg_temp.assert((select error is null and subtotal_cents = 12350 and amount_cents = 12350 from wholesale), '5 unités de deux variantes déclenchent -5 % sur les deux prix : ' || (select row_to_json(wholesale)::text from wholesale));
+select pg_temp.assert((select count(*) = 2 and sum(qty) = 5 and sum(unit_price_cents * qty) = 12350 from public.order_items where order_id = (select order_id from wholesale)), 'lignes de commande de gros mémorisent les tarifs nets');
+select pg_temp.assert((select error like '%Maximum 100 unités%' and order_id is null from public.create_cart_order(
+  '[{"p":"44444444-4444-4444-4444-444444444446","v":"44444444-4444-4444-4444-444444444447","q":60},{"p":"44444444-4444-4444-4444-444444444446","v":"44444444-4444-4444-4444-444444444448","q":50}]'::jsonb,
+  'cap@exemple.fr', 'v-cap', 'terms-v1', false, 'iphash')), 'plafond 100 unités cumulé au niveau produit');
+select public.cancel_pending_order((select order_id from wholesale), null);
 
 -- panier valide : lignes identiques fusionnées, prix recalculés par la base, livraison comptée une fois par produit physique
 create temp table c1 as select * from public.create_cart_order(

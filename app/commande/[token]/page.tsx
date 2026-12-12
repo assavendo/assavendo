@@ -41,7 +41,7 @@ export default async function Suivi({ params }: { params: Promise<{ token: strin
           })()}
           {o.status === "paid" && i.download_token ? <><br /><a href={`/api/download/${i.download_token}`}>Télécharger le fichier</a> <span className="muted small">({i.download_count}/{i.download_max} utilisés{i.expires_at ? `, jusqu'au ${d(i.expires_at)}` : ""})</span></> : null}</td><td>{i.qty}</td><td>{i.unit_price_cents ? eur(i.unit_price_cents * i.qty) : "Gratuit"}</td></tr>)}
       </tbody></table></div>
-      <p style={{ marginTop: "1rem" }}>{o.shipping_cents ? <>Livraison : {eur(o.shipping_cents)}<br /></> : null}<strong>Total TTC : {eur(o.amount_cents)}</strong></p>
+      <p style={{ marginTop: "1rem" }}>{o.shipping_cents ? <>Livraison : {eur(o.shipping_cents)}<br /></> : null}<strong>Total payé : {eur(o.amount_cents)}</strong></p>
       <p className="muted small">Ce lien est personnel : ne le partagez pas. Une question, un retour à demander ? <Link href={`/contact?sujet=${encodeURIComponent("Commande " + o.order_number)}`}>Écrivez-nous</Link> en rappelant le numéro de commande.</p>
     </div></div>
   );

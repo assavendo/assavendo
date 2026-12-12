@@ -16,6 +16,8 @@ export type Product = {
   tags?: string[]; sku?: string | null; gtin?: string | null; weight_g?: number | null; origin_country?: string | null;
   delivery_min_days?: number | null; delivery_max_days?: number | null; warranty_months?: number | null; return_days?: number; shipping_cents?: number;
   track_stock?: boolean; stock_qty?: number; low_stock_threshold?: number; seller_type?: "first_party" | "supplier" | "marketplace";
+  /** Quantity discounts configured by the merchant; summed across all variants of this product. */
+  wholesale_tiers?: { min_qty: number; discount_percent: number }[];
 };
 export type AttrDef = { key: string; label: string; type: "enum" | "number" | "boolean" | "text"; unit?: string; values?: string[]; filterable?: boolean };
 export type Category = {

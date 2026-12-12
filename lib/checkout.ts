@@ -9,7 +9,10 @@ export function checkoutBlockers(paid: boolean, env: Record<string, string | und
     required.push("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY", "IP_HASH_SALT");
   }
   if (paid) required.push("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET");
+  // Hard, opt-in kill switch for every checkout (paid and free); deployment must not
+  // accidentally open real orders merely because Stripe and market settings exist.
   const blockers = [...legalInfo(env).missing, ...required.filter((key) => !env[key]?.trim())];
+  if (env.COMMERCE_CHECKOUT_ENABLED !== "true") blockers.push("COMMERCE_CHECKOUT_ENABLED");
   if (paid && env.STRIPE_SECRET_KEY) {
     const live = /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY);
     if (env.VERCEL_ENV === "production" && !live) blockers.push("Stripe : clé Live requise en production");

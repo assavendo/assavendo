@@ -4,7 +4,7 @@ import { checkoutBlockers, deliveryOptions, parseCheckout, shippingMarkets } fro
 
 const legal = {
   LEGAL_COUNTRY: "GB", LEGAL_NAME: "Awa Test", LEGAL_FORM: "Sole trader",
-  LEGAL_ADDRESS: "1 Test Road, London", LEGAL_EMAIL: "legal@example.uk",
+  LEGAL_ADDRESS: "1 Test Road, London", LEGAL_EMAIL: "legal@example.uk", COMMERCE_CHECKOUT_ENABLED: "true",
 };
 const base = {
   NEXT_PUBLIC_SUPABASE_URL: "https://db.example", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "public",
@@ -17,7 +17,8 @@ const form = (values: Record<string, string>) => {
   return data;
 };
 
-test("checkout: bloque la vente payante tant que Stripe ou les éléments légaux manquent", () => {
+test("checkout: toutes les commandes restent fermées sans activation explicite", () => {
+  assert.ok(checkoutBlockers(false, { ...base, COMMERCE_CHECKOUT_ENABLED: undefined }).includes("COMMERCE_CHECKOUT_ENABLED"));
   assert.ok(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_test_x" }).includes("STRIPE_WEBHOOK_SECRET"));
   assert.ok(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x", VERCEL_ENV: "production" }).some((x) => x.includes("Live")));
   assert.ok(checkoutBlockers(true, { ...base, LEGAL_ADDRESS: "", STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x" }).includes("LEGAL_ADDRESS"));

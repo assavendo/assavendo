@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { alertOrderProblem, firstRow, sendCartOrderEmail, sendOrderEmail, type FulfilRow } from "@/lib/orders";
+import { alertOrderProblem, cancelPendingOrder, firstRow, sendCartOrderEmail, sendOrderEmail, type FulfilRow } from "@/lib/orders";
 import { queueSupplierOrders } from "@/lib/dropship/orders";
 
 export const runtime = "nodejs";
@@ -30,24 +30,10 @@ export async function POST(req: Request) {
     if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
       const s = event.data.object as Stripe.Checkout.Session;
       if (s.payment_status === "paid") await fulfil(db, s, event.created);
-    } else if (event.type === "checkout.session.async_payment_failed") {
+    } else if (event.type === "checkout.session.async_payment_failed" || event.type === "checkout.session.expired") {
       const s = event.data.object as Stripe.Checkout.Session;
       const id = s.metadata?.orderId;
-      const q = db.from("orders").update({ status: "canceled" }).eq("status", "pending");
-      const { data: canceled, error } = await (id && UUID.test(id) ? q.eq("id", id) : q.eq("stripe_session_id", s.id)).select("id");
-      if (error) throw error;
-      for (const o of canceled ?? []) {
-        const { error: re } = await db.rpc("release_order_stock", { p_order_id: o.id });
-        if (re) throw re;
-      }
-    } else if (event.type === "checkout.session.expired") {
-      const s = event.data.object as Stripe.Checkout.Session;
-      const id = s.metadata?.orderId;
-      const q = db.from("orders").update({ status: "canceled" }).eq("status", "pending");
-      const { data: gone, error } = await (id && UUID.test(id) ? q.eq("id", id) : q.eq("stripe_session_id", s.id)).select("id");
-      if (error) throw error;
-      // le stock réservé par une commande à lignes est rendu (sans effet pour une ancienne commande)
-      for (const o of gone ?? []) { const { error: re } = await db.rpc("release_order_stock", { p_order_id: o.id }); if (re) throw re; }
+      await cancelPendingOrder(db, id && UUID.test(id) ? id : null, s.id);
     } else if (event.type === "charge.refunded") {
       const c = event.data.object as Stripe.Charge;
       const pi = typeof c.payment_intent === "string" ? c.payment_intent : c.payment_intent?.id;
@@ -55,6 +41,9 @@ export async function POST(req: Request) {
         const { data: refunded, error } = await db.from("orders").update({ status: "refunded", download_token: null }).eq("payment_intent_id", pi).select("id");
         if (error) throw error;
         const ids = (refunded ?? []).map((o) => o.id);
+        // Stripe peut livrer le remboursement avant la confirmation de paiement.
+        const orderId = c.metadata?.orderId;
+        if (!ids.length && orderId && UUID.test(orderId)) throw new Error("Paiement non rapproché : remboursement à rejouer");
         if (ids.length) {
           const { error: ie } = await db.from("order_items").update({ download_token: null }).in("order_id", ids);
           if (ie) throw ie;
@@ -80,8 +69,9 @@ async function fulfil(db: ReturnType<typeof supabaseAdmin>, s: Stripe.Checkout.S
     orderId = data?.id ?? null;
   }
   if (!orderId) throw new Error(`Aucune commande pour la session ${s.id} : événement rejoué par Stripe`);
-  const { data: ord, error: ordErr } = await db.from("orders").select("product_id").eq("id", orderId).maybeSingle();
+  const { data: ord, error: ordErr } = await db.from("orders").select("product_id,stripe_session_id").eq("id", orderId).maybeSingle();
   if (ordErr) throw ordErr;
+  if (ord?.stripe_session_id && ord.stripe_session_id !== s.id) throw new Error("Session de paiement différente de la commande");
   const pi = typeof s.payment_intent === "string" ? s.payment_intent : s.payment_intent?.id ?? null;
   const ex = s as unknown as { collected_information?: { shipping_details?: unknown }; shipping_details?: unknown };
   const billing = s.customer_details ? { name: s.customer_details.name ?? null, address: s.customer_details.address ?? null, tax_ids: s.customer_details.tax_ids ?? null } : null;

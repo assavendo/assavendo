@@ -1,8 +1,13 @@
 import { requireAdmin } from "@/lib/admin";
 import { eur } from "@/lib/types";
-import { renewDownload, resolveOrderReview, revokeDownload, updateFulfilment } from "@/app/actions/admin";
+import { renewDownload, retryOrderEmail, resolveOrderReview, revokeDownload, updateFulfilment } from "@/app/actions/admin";
 
-type Row = { id: string; product_id: string | null; customer_email: string; amount_cents: number; status: string; created_at: string; paid_at: string | null; download_count: number; download_max: number; expires_at: string | null; download_token: string | null; email_sent_at: string | null; needs_review: boolean; review_note: string | null; consent_digital_waiver: boolean; products: { title: string; kind: string } | null; order_number: string | null; fulfilment: string; tracking_number: string | null; tracking_url: string | null; shipping: { name?: string; address?: Record<string, string | null> } | null; order_items: { title: string; qty: number; variant_label: string | null; kind: string; download_token: string | null }[] };
+type Address = { name?: string; phone?: string; line1?: string; line2?: string; postal_code?: string; city?: string; state?: string; country?: string };
+type Row = { id: string; product_id: string | null; customer_email: string; amount_cents: number; status: string; created_at: string; paid_at: string | null; download_count: number; download_max: number; expires_at: string | null; download_token: string | null; email_sent_at: string | null; needs_review: boolean; review_note: string | null; consent_digital_waiver: boolean; products: { title: string; kind: string } | null; order_number: string | null; fulfilment: string; tracking_number: string | null; tracking_url: string | null; shipping: (Address & { address?: Address }) | null; order_items: { title: string; qty: number; variant_label: string | null; kind: string; download_token: string | null }[] };
+function formatShipping(shipping: Row["shipping"]) {
+  const a = shipping?.address ?? shipping;
+  return [shipping?.name, a?.line1, a?.line2, a?.postal_code, a?.city, a?.state, a?.country, shipping?.phone].filter(Boolean).join(", ");
+}
 const label: Record<string, string> = { pending: "En attente", paid: "Payée", canceled: "Annulée", refunded: "Remboursée" };
 const titleOf = (o: Row) => (o.order_items?.length ? o.order_items.map((i) => `${i.qty} × ${i.title}${i.variant_label ? ` (${i.variant_label})` : ""}`).join(", ") : o.products?.title ?? "Produit supprimé");
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString("fr-FR") : "—");
@@ -25,23 +30,24 @@ export default async function Commandes() {
     <section className="panel" aria-labelledby="a-verifier" style={{ marginBottom: "1.5rem" }}>
       <h2 id="a-verifier" style={{ fontSize: "1.2rem" }}>À vérifier ({toCheck.length})</h2>
       <p className="muted small">Paiements dont la confirmation n'a pas été envoyée, montants inattendus, commandes restées en attente depuis plus d'une heure. Comparez avec le tableau de bord Stripe.</p>
-      {toCheck.length === 0 ? <p>Rien à traiter : chaque paiement a sa livraison confirmée.</p> : <ul className="plain">{toCheck.map((o) => (
+      {toCheck.length === 0 ? <p>Aucune commande à vérifier parmi les commandes affichées.</p> : <ul className="plain">{toCheck.map((o) => (
         <li key={o.id} style={{ padding: ".6rem 0", borderTop: "1px solid var(--line, #dde3ea)" }}>
           <strong>{o.order_number ? `${o.order_number} · ` : ""}{titleOf(o)}</strong> — {o.customer_email} — {eur(o.amount_cents)} — {label[o.status]} ({day(o.created_at)})
           <br /><span className="muted small">{o.review_note ?? (o.status === "pending" ? "Paiement jamais confirmé : session abandonnée ou événement Stripe perdu." : "Confirmation par e-mail non envoyée.")}</span>
           <div style={{ display: "flex", gap: ".5rem", marginTop: ".4rem", flexWrap: "wrap" }}>
-            {o.status === "paid" && (o.product_id !== null || o.order_items?.some((i) => i.kind === "digital")) ? <form action={renewDownload}><input type="hidden" name="id" value={o.id} /><button className="btn btn-ghost btn-sm">Émettre un nouveau lien</button></form> : null}
+            {o.status === "paid" && !o.needs_review && !o.product_id && !o.email_sent_at ? <form action={retryOrderEmail}><input type="hidden" name="id" value={o.id} /><button className="btn btn-ghost btn-sm">Réessayer l’envoi de la confirmation</button></form> : null}
+            {o.status === "paid" && !o.needs_review && (o.products?.kind === "digital" || o.order_items?.some((i) => i.kind === "digital")) ? <form action={renewDownload}><input type="hidden" name="id" value={o.id} /><button className="btn btn-ghost btn-sm">Émettre un nouveau lien</button></form> : null}
             {o.needs_review ? <form action={resolveOrderReview}><input type="hidden" name="id" value={o.id} /><button className="btn btn-ghost btn-sm">Marquer comme traité</button></form> : null}
           </div>
         </li>))}</ul>}
     </section>
-    {(() => { const ship = rows.filter((o) => o.status === "paid" && o.order_items?.some((i) => i.kind === "physical") && o.fulfilment !== "delivered"); return (
+    {(() => { const ship = rows.filter((o) => o.status === "paid" && !o.needs_review && o.order_items?.some((i) => i.kind === "physical") && o.fulfilment !== "delivered"); return (
     <section className="panel" aria-labelledby="a-expedier" style={{ marginBottom: "1.5rem" }}>
       <h2 id="a-expedier" style={{ fontSize: "1.2rem" }}>À expédier ({ship.length})</h2>
       {ship.length === 0 ? <p>Aucun colis en attente.</p> : <ul className="plain">{ship.map((o) => (
         <li key={o.id} style={{ padding: ".7rem 0", borderTop: "1px solid var(--line, #dde3ea)" }}>
           <strong>{o.order_number}</strong> — {o.customer_email} — {titleOf(o)}<br />
-          <span className="muted small">{o.shipping?.name ? `${o.shipping.name}, ` : ""}{[o.shipping?.address?.line1, o.shipping?.address?.line2, o.shipping?.address?.postal_code, o.shipping?.address?.city, o.shipping?.address?.country].filter(Boolean).join(" ")}</span>
+          <span className="muted small">{formatShipping(o.shipping)}</span>
           <form action={updateFulfilment} style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", marginTop: ".4rem", alignItems: "end" }}>
             <input type="hidden" name="id" value={o.id} />
             <label className="field">État<select className="input" name="fulfilment" defaultValue={o.fulfilment === "none" ? "to_prepare" : o.fulfilment}><option value="to_prepare">À préparer</option><option value="preparing">En préparation</option><option value="shipped">Expédiée</option><option value="delivered">Livrée</option></select></label>

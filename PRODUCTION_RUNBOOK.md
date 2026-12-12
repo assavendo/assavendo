@@ -91,7 +91,36 @@ For an application regression:
 4. If the regression involves database schema/data, do not roll back application code independently of the database state without checking compatibility.
 5. Record the failing deployment, commit, database migration/change and customer impact.
 
-## 10. Final zero-to-purchase validation
+## 10. Change and migration preflight
+
+The repository branch, production deployment and live Supabase database are separate states. A green local test does not mean production has been migrated or deployed.
+
+Before applying a migration to production:
+
+1. Confirm the active Git branch, reviewed commit and successful CI/build; deploy to a protected preview first.
+2. Take a recoverable Supabase backup/PITR snapshot and verify that a restore path is available. Record the project ref, current schema migration history and the exact pre-change migration state.
+3. Compare every migration with the live schema and data; do not replay or rename migrations just because timestamps differ. Inspect affected row counts, constraints, privileges, triggers and storage policies. Use a staging/branch database where the plan permits it.
+4. Read the matching `supabase/rollbacks/*.down.sql` and determine whether rollback is genuinely safe for the live data. A down migration can remove information or dependencies; prefer a forward corrective migration when rollback would be destructive.
+5. Apply one approved migration at a time, capture its result, then verify schema, RLS/grants, health, checkout guards and existing orders before proceeding. Do not run DML against customer orders as a test.
+6. If any result differs from the preflight, stop. Do not blindly rerun a partially applied migration or roll back application code independently of schema state.
+
+For `20261212150000_checkout_guards.sql` specifically, verify the `orders.product_id`/`order_items.product_id` relationships, the `deliverables` bucket privacy, service-role access to `storage.objects` and `product_deliverables`, trigger/RPC ownership and privileges, plus the exact `create_cart_order` function signature before deployment. Run its rollback only after assessing pending orders and application compatibility. Its addition here is local and has **not** been applied to production.
+
+## 11. Launch checklist for this audited instance
+
+Keep physical sales disabled and do not publish the draft digital test product until the owner has:
+
+- supplied accurate seller identity, legal form, registration number, postal address, public legal e-mail and director details; had the legal pages and CGV reviewed for the actual jurisdiction and business model;
+- decided whether the current Vercel Hobby subscription and intended commercial activity are compatible with the provider's current terms, and whether the required support/usage limits are acceptable;
+- configured production-only `LEGAL_*`, Resend sender/domain authentication, Turnstile, stable `IP_HASH_SALT`, and the approved Stripe Live API/webhook configuration; never copy test secrets into production or expose server secrets in client variables;
+- configured Supabase Auth's custom SMTP, production sender, callback allowlist and localized templates/rate limits if customer sign-in is part of launch;
+- chosen the actual initial product, verified supplier rights/quality, consumer disclosures, tax and pricing/margin, shipping/returns/warranty, and enabled only countries that are genuinely approved;
+- run the required backup and migration preflight above, then deployed the reviewed code and migration through the normal protected release process;
+- passed the Stripe Test end-to-end purchase, stock/fulfillment, e-mail, tracking, refund and download revocation checks; a real Live smoke purchase is optional and must be explicitly authorized by the owner.
+
+The admin readiness panel is advisory and does not substitute for these operational, legal or commercial decisions. No placeholder legal information should be entered to make its blockers disappear.
+
+## 12. Final zero-to-purchase validation
 
 A release is not considered commercially validated until a controlled end-to-end test proves:
 

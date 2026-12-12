@@ -55,7 +55,7 @@ export function ProductForm({ p, categories, brandName = "", deliverableName, cr
 
       <fieldset className="full panel" style={{ margin: 0 }}><legend><strong>Prix</strong></legend>
         <div className="form-grid">
-          <label className="field">Prix TTC en € (0 = gratuit)<input className="input" type="number" step="0.01" min="0" name="price" defaultValue={v("price", p ? p.price_cents / 100 : 0)} /></label>
+          <label className="field">Prix TTC en € (0 = gratuit)<input className="input" type="number" step="0.01" min="0" name="price" defaultValue={v("price", p ? p.price_cents / 100 : "")} /></label>
           {catalogReady ? <label className="field">Ancien prix barré en € (facultatif)<input className="input" type="number" step="0.01" min="0" name="compare_at" defaultValue={v("compare_at", p?.compare_at_cents ? p.compare_at_cents / 100 : "")} /><span className="muted small">Uniquement un prix réellement pratiqué avant ; il doit être supérieur au prix actuel.</span></label> : null}
           <label className="field">Lien de démonstration (https)<input className="input" type="url" name="demo_url" defaultValue={v("demo_url", p?.demo_url)} /></label>
         </div>

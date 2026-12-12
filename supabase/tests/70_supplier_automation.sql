@@ -1,7 +1,7 @@
 -- Control plane fournisseur : disponibilité fraîche requise au checkout, stock fournisseur et contraintes d'exécution.
 create or replace function pg_temp.assert(ok boolean, msg text) returns void language plpgsql as $$
 begin
-  if not ok then raise exception 'ÉCHEC : %', msg; end if;
+  if ok is not true then raise exception 'ÉCHEC : %', msg; end if;
 end $$;
 
 insert into public.supplier_connections (

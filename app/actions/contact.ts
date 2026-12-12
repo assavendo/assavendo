@@ -32,8 +32,8 @@ export async function submitContact(_: FormState, form: FormData): Promise<FormS
   if (error) return { ok: false, message: "Votre message n'a pas pu être enregistré. Réessayez dans un instant : votre message est conservé.", values: formValues(form) };
   const to = process.env.CONTACT_TO_EMAIL;
   if (to) await sendEmail({ to, replyTo: email, subject: `Nouvelle demande de ${name}`, html: `<p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${projectType ? ` — ${esc(projectType)}` : ""}</p><p style="white-space:pre-wrap">${esc(message)}</p>` });
-  await sendEmail({ to: email, subject: "Votre demande a bien été reçue — Assavendo", html: `<p>Bonjour ${esc(name)},</p><p>Nous avons bien reçu votre demande et vous répondrons personnellement sous deux jours ouvrés.</p><p>Assavendo</p>` });
+  const confirmed = await sendEmail({ to: email, subject: "Votre demande a bien été reçue — Assavendo", html: `<p>Bonjour ${esc(name)},</p><p>Nous avons bien reçu votre demande et vous répondrons personnellement sous deux jours ouvrés.</p><p>Assavendo</p>` });
   // Brouillon de réponse préparé en arrière-plan si l'agent support est activé (sans effet sinon, et sans jamais retarder ni faire échouer l'envoi).
   if (saved?.id) after(async () => { try { await draftReply(saved.id); } catch { /* ignoré */ } });
-  return { ok: true, message: "Merci, votre message a bien été envoyé. Vous recevrez un accusé de réception par e-mail." };
+  return { ok: true, message: confirmed ? "Merci, votre message a bien été reçu. Un accusé de réception vous a été envoyé par e-mail." : "Merci, votre demande est enregistrée. L’accusé de réception n’a pas pu être envoyé, il est inutile de renvoyer votre demande." };
 }

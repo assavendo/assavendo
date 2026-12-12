@@ -4,6 +4,7 @@ import { problems as seedProblems } from "@/content/problems";
 import { allowLocalContent, isSupabaseConfigured } from "./env";
 import { supabaseAdmin, supabasePublic } from "./supabase/server";
 import type { Domain, Problem, Product } from "./types";
+import { isStorefrontProduct, physicalSalesEnabled } from "./product-rules";
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -63,34 +64,18 @@ export async function searchProblems(f: Filters): Promise<Problem[]> {
 }
 export async function getProblem(slug: string) { return (await getPublishedProblems()).find((p) => p.slug === slug) ?? null; }
 
-const CATALOG_PLACEHOLDERS = [
-  "resume (affiche dans la boutique)",
-  "description complete (paragraphes separes par une ligne vide)",
-  "ce qui est inclus (un point par ligne)",
-].map(norm);
-
-function isCatalogProductReady(p: Product): boolean {
-  const title = norm(p.title ?? "");
-  const slug = norm(p.slug ?? "");
-  const summary = norm(p.summary ?? "");
-  const description = norm(p.description ?? "");
-  const features = Array.isArray(p.features) ? p.features : [];
-  const images = Array.isArray(p.images) ? p.images : [];
-
-  if (!title || !slug || !summary || !description || !p.category_id) return false;
-  if (slug === "adresse-slug") return false;
-  if (CATALOG_PLACEHOLDERS.includes(summary) || CATALOG_PLACEHOLDERS.includes(description)) return false;
-  if (features.length === 0 || features.some((f) => CATALOG_PLACEHOLDERS.includes(norm(f)))) return false;
-  if (!images.some((i) => typeof i?.url === "string" && /^https:\/\//.test(i.url))) return false;
-  return true;
+/** Même périmètre pour le catalogue et les lectures fraîches du panier. */
+export async function fetchStoreProducts(ids?: string[]): Promise<Product[]> {
+  if (!isSupabaseConfigured || ids?.length === 0) return [];
+  let query = supabasePublic().from("products").select("*,categories(kind,sellable)").eq("status", "published");
+  if (ids) query = query.in("id", ids);
+  const { data, error } = await query.order("published_at", { ascending: false });
+  if (error) throw new DataUnavailable("produits", error);
+  return (data ?? []).filter((p) => isStorefrontProduct(p, p.categories));
 }
 
-export const getPublishedProducts = unstable_cache(async (): Promise<Product[]> => {
-  if (!isSupabaseConfigured) return [];
-  const { data, error } = await supabasePublic().from("products").select("*").eq("status", "published").order("published_at", { ascending: false });
-  if (error) throw new DataUnavailable("produits", error);
-  return (data ?? []).filter((p) => (p as Product).kind === "digital" || (p as Product).kind === "service").filter(isCatalogProductReady) as Product[];
-}, ["products"], { revalidate: 60, tags: ["products"] });
+export const getPublishedProducts = unstable_cache(() => fetchStoreProducts(),
+  ["products", physicalSalesEnabled ? "all" : "online"], { revalidate: 60, tags: ["products", "categories"] });
 
 export type ProductStats = { likes: number; shares: number; rating: number; reviews: number; verifiedReviews: number; comments: { id: string; parent_id: string | null; author_name: string; body: string; is_owner_reply: boolean; created_at: string }[]; reviewList: { id: string; author_name: string; rating: number; body: string; verified_purchase: boolean; created_at: string }[] };
 export async function getProductStats(productId: string): Promise<ProductStats> {

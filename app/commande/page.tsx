@@ -2,37 +2,61 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { loadCart, readCart } from "@/lib/cart";
-import { eur } from "@/lib/types";
+import { checkoutBlockers, checkoutClosed, deliveryOptions, type DeliveryOption, type ShippingMarket } from "@/lib/checkout";
 import { CheckoutForm } from "@/components/CheckoutForm";
-import { quoteCartShippingOptions } from "@/lib/dropship/logistics";
+import { getShippingMarkets, quoteCartShippingOptions } from "@/lib/dropship/logistics";
 
 export const metadata: Metadata = { title: "Commande", robots: { index: false }, alternates: { canonical: "/commande" } };
 export const dynamic = "force-dynamic";
 
-export default async function Commande({ searchParams }: { searchParams: Promise<{ paiement?: string }> }) {
+export default async function Commande({ searchParams }: { searchParams: Promise<{ paiement?: string; pays?: string }> }) {
   const sp = await searchParams;
   const cart = await loadCart(await readCart());
-  if (!cart.items.length) redirect("/panier");
-  if (cart.blocked) redirect("/panier");
-  let shippingOptions: Awaited<ReturnType<typeof quoteCartShippingOptions>> = [];
-  let shippingError = "";
-  if (cart.hasPhysical && cart.shippingDynamic) {
-    try { shippingOptions = await quoteCartShippingOptions(await readCart(), "FR"); }
-    catch (error) { shippingError = error instanceof Error ? error.message : "Les méthodes de livraison ne sont pas disponibles."; }
+  if (!cart.items.length || cart.blocked) redirect("/panier");
+
+  let error = checkoutBlockers(cart.total > 0 || cart.hasPhysical).length ? checkoutClosed : "";
+  let markets: ShippingMarket[] = [];
+  let country: ShippingMarket | null = null;
+  let options: DeliveryOption[] = [];
+  let marketCountry: ShippingMarket | null = null;
+  if (!error) {
+    try {
+      markets = await getShippingMarkets();
+      marketCountry = markets.find((m) => m.code === (sp.pays ?? "FR")) ?? markets[0] ?? null;
+      if (!marketCountry) error = "Aucune destination n’est actuellement ouverte à la vente.";
+      if (cart.hasPhysical && marketCountry) {
+        country = marketCountry;
+        const quotes = cart.shippingDynamic ? await quoteCartShippingOptions(cart, country.code) : null;
+        options = deliveryOptions(cart.shipping, quotes);
+        if (!options.length) error = "Aucune livraison disponible pour ce panier et cette destination.";
+      }
+    } catch {
+      error = cart.hasPhysical ? "Le calcul de la livraison est temporairement indisponible. Veuillez réessayer ou nous contacter." : "Les destinations de vente ne peuvent pas être vérifiées. Réessayez dans un instant.";
+    }
   }
+
   return (
     <div className="section"><div className="wrap">
       <h1 style={{ fontSize: "clamp(2rem,4vw,3rem)" }}>Commande</h1>
-      {sp.paiement === "annule" ? <p className="alert alert-err" role="status">Paiement annulé : aucun montant n&apos;a été prélevé. Votre panier est conservé.</p> : null}
-      <div className="cart-layout">
-        <CheckoutForm hasPaidDigital={cart.hasPaidDigital} hasPhysical={cart.hasPhysical} free={cart.total === 0 && (!cart.hasPhysical || !cart.shippingDynamic)} totalLabel={cart.total ? eur(cart.total) : "Gratuit"} shippingOptions={shippingOptions} shippingError={shippingError} subtotalCents={cart.subtotal} />
-        <aside className="cart-sum" aria-labelledby="rec-t">
-          <h2 id="rec-t" style={{ fontSize: "1.2rem" }}>Votre commande</h2>
-          <ul className="plain">{cart.items.map(({ line, product, variant, unit, total }) => <li key={line.p + (line.v ?? "")} style={{ display: "flex", justifyContent: "space-between", gap: ".8rem", padding: ".3rem 0" }}><span>{line.q} × {product.title}{variant ? ` (${variant.label})` : ""}</span><span>{unit ? eur(total) : "Gratuit"}</span></li>)}</ul>
-          <dl><div><dt>Sous-total</dt><dd>{eur(cart.subtotal)}</dd></div>{cart.hasPhysical ? <div><dt>Livraison</dt><dd>{cart.shippingDynamic ? "Choisie ci-dessous" : (cart.shipping ? eur(cart.shipping) : "Offerte")}</dd></div> : null}<div className="grand"><dt>Total TTC</dt><dd>{eur(cart.total)}</dd></div></dl>
-          <p><Link href="/panier">← Modifier le panier</Link></p>
-        </aside>
-      </div>
+      {sp.paiement === "annule" ? <p className="notice" role="status">Vous avez quitté le paiement. Votre panier est conservé.</p> : null}
+      {markets.length > 1 ? (
+        <form method="get" className="row" action="/commande">
+          <label className="field">{cart.hasPhysical ? "Pays de livraison" : "Pays de résidence ou d’utilisation"}
+            <select className="input" name="pays" defaultValue={marketCountry?.code}>
+              {markets.map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-ghost" type="submit">Mettre à jour le pays</button>
+        </form>
+      ) : null}
+      {error ? (
+        <div className="notice" role="status"><p>{error}</p><Link href="/panier">Modifier le panier</Link> · <Link href="/contact">Nous écrire</Link></div>
+      ) : (
+        <CheckoutForm key={country?.code ?? marketCountry?.code} hasPaidDigital={cart.hasPaidDigital} country={country} buyerCountry={marketCountry?.code ?? null} shippingOptions={options}
+          subtotalCents={cart.subtotal} items={cart.items.map(({ line, product, variant, total }) => ({
+            id: line.p + (line.v ?? ""), qty: line.q, title: variant ? `${product.title} (${variant.label})` : product.title, total,
+          }))} />
+      )}
     </div></div>
   );
 }

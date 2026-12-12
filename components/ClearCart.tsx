@@ -1,5 +1,11 @@
 "use client";
 import { useEffect } from "react";
-import { clearCart } from "@/app/actions/cart";
-/** Vide le panier une fois le retour de paiement affiché (le panier est conservé si le paiement est annulé). */
-export function ClearCart() { useEffect(() => { void clearCart(); }, []); return null; }
+import { clearPaidCart } from "@/app/actions/cart";
+
+/** Le serveur revérifie la commande et l'absence de changement du panier. */
+export function ClearCart({ sessionId }: { sessionId: string }) {
+  useEffect(() => {
+    void clearPaidCart(sessionId).then(() => window.dispatchEvent(new Event("av-cart-update")));
+  }, [sessionId]);
+  return null;
+}

@@ -1,6 +1,6 @@
 -- Panier : prix recalculés côté base, stock réservé sans survente, libération, jetons par ligne, téléchargements limités.
 create or replace function pg_temp.assert(ok boolean, msg text) returns void language plpgsql as $$
-begin if not ok then raise exception 'ÉCHEC : %', msg; end if; end $$;
+begin if ok is not true then raise exception 'ÉCHEC : %', msg; end if; end $$;
 
 insert into public.products (id, slug, title, summary, kind, price_cents, status, published_at, track_stock, stock_qty, shipping_cents, delivery_min_days, delivery_max_days)
 values ('44444444-4444-4444-4444-444444444441', 'casque-test', 'Casque de test', 'Un casque physique pour tester le panier.', 'physical', 5000, 'published', now(), true, 3, 490, 2, 4),
@@ -12,6 +12,16 @@ select pg_temp.assert(
   (select error like '%produit physique gratuit%' from public.create_cart_order('[{"p":"44444444-4444-4444-4444-444444444445","q":1}]'::jsonb, 'gratuit-physique@exemple.fr', 'free-phys', 'v1', true, 'iphash')),
   'produit physique gratuit sans livraison refusé');
 insert into public.product_deliverables (product_id, storage_path, file_name) values ('44444444-4444-4444-4444-444444444442', 'e/ebook.pdf', 'ebook.pdf');
+
+-- Un enregistrement de livrable sans objet Storage ne suffit pas, y compris dans un panier mixte.
+set role service_role;
+select pg_temp.assert((select order_id is null and error like '%fichier numérique%' from public.create_cart_order(
+  '[{"p":"44444444-4444-4444-4444-444444444441","q":1},{"p":"44444444-4444-4444-4444-444444444442","q":1}]'::jsonb,
+  'missing@exemple.fr', 'v1', 'v1', true, 'iphash')), 'fichier absent du stockage');
+reset role;
+select pg_temp.assert((select stock_qty = 3 from public.products where slug = 'casque-test'), 'aucun stock perdu sur erreur de livrable');
+select pg_temp.assert(not exists (select 1 from public.orders where customer_email in ('missing@exemple.fr', 'gratuit-physique@exemple.fr')), 'commandes refusées non enregistrées');
+insert into storage.objects (bucket_id, name) values ('deliverables', 'e/ebook.pdf');
 
 -- panier valide : lignes identiques fusionnées, prix recalculés par la base, livraison comptée une fois par produit physique
 create temp table c1 as select * from public.create_cart_order(
@@ -45,6 +55,17 @@ select pg_temp.assert((select stock_qty = 3 from public.products where slug = 'c
 select pg_temp.assert((select status = 'canceled' and not stock_reserved from public.orders where id = (select order_id from c1)), 'commande expirée annulée');
 select pg_temp.assert((select count(*) = 2 from public.stock_movements where reference = (select order_id::text from c1)), 'mouvements de stock journalisés (vente puis restitution)');
 
+-- Expiration Stripe : annulation et restitution atomiques, pas de double restitution.
+create temp table expire as select * from public.create_cart_order(
+  '[{"p":"44444444-4444-4444-4444-444444444441","q":1}]'::jsonb, 'expire@exemple.fr', 'v4', 'v1', false, 'iphash');
+update public.orders set stripe_session_id = 'cs_expired' where id = (select order_id from expire);
+select pg_temp.assert(not public.cancel_pending_order((select order_id from expire), 'cs_autre'), 'session différente ignorée');
+select pg_temp.assert(public.cancel_pending_order(null, 'cs_expired'), 'annulation par session Stripe');
+select pg_temp.assert(not public.cancel_pending_order((select order_id from expire), 'cs_expired'), 'expiration rejouée');
+select pg_temp.assert((select stock_qty = 3 from public.products where slug = 'casque-test'), 'stock rendu une seule fois');
+select pg_temp.assert((select status = 'canceled' and not stock_reserved from public.orders where id = (select order_id from expire)), 'annulation confirmée');
+select pg_temp.assert(public.cancel_pending_order((select order_id from c4), null), 'annulation avant session Stripe');
+
 -- paiement : montant inattendu refusé, puis finalisation, jetons par ligne numérique uniquement, rejeu idempotent
 create temp table c5 as select * from public.create_cart_order('[{"p":"44444444-4444-4444-4444-444444444442","q":1},{"p":"44444444-4444-4444-4444-444444444441","q":1}]'::jsonb, 'pay@exemple.fr', 'v5', '2026-10', true, 'iphash');
 select pg_temp.assert((select result from public.fulfil_cart_order((select order_id from c5), 'cs_c5', 1, 'eur', 'pi_c5', 'pay@exemple.fr', now(), null, null)) = 'mismatch', 'montant inattendu refusé');
@@ -53,6 +74,9 @@ select pg_temp.assert((select result from public.fulfil_cart_order((select order
 select pg_temp.assert((select fulfilment = 'to_prepare' and not stock_reserved and status = 'paid' from public.orders where id = (select order_id from c5)), 'commande payée à préparer');
 select pg_temp.assert((select count(*) = 1 from public.order_items where order_id = (select order_id from c5) and download_token is not null and kind = 'digital'), 'un jeton, pour la ligne numérique seulement');
 select pg_temp.assert((select result from public.fulfil_cart_order((select order_id from c5), 'cs_c5', (select amount_cents from c5), 'eur', 'pi_c5', 'pay@exemple.fr', now(), null, null)) = 'already', 'rejeu idempotent');
+
+select pg_temp.assert(not public.cancel_pending_order((select order_id from c5), 'cs_c5'), 'paiement confirmé conservé après échec tardif');
+select pg_temp.assert((select status = 'paid' from public.orders where id = (select order_id from c5)), 'commande toujours payée');
 
 -- téléchargement par ligne : limité exactement
 update public.order_items set download_max = 2 where order_id = (select order_id from c5) and download_token is not null;

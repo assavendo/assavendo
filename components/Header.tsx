@@ -57,7 +57,7 @@ export function Header({ families }: { families: NavFamily[] }) {
           <details className="nav-drop">
             <summary>Catalogue</summary>
             <div className="drop-panel wide">
-              <Link href="/boutique">Catalogue numérique et services</Link>
+              <Link href="/boutique">Voir le catalogue</Link>
               {families.map((f) => <Link key={f.slug} href={"/categorie/" + f.slug}>{f.name}</Link>)}
             </div>
           </details>

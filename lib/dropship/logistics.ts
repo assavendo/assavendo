@@ -1,21 +1,28 @@
-import type { CartLine } from "@/lib/cart";
-import { loadCart } from "@/lib/cart";
+import type { CartDetail } from "@/lib/cart";
+import { shippingMarkets } from "@/lib/checkout";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { getRatesToEur, toEurCents } from "@/lib/dropship/fx";
 import { quoteSupplierShipping } from "@/lib/dropship/connector";
 import type { AdapterShippingOption } from "@/lib/dropship/adapters/types";
 
+export async function getShippingMarkets() {
+  const { data, error } = await supabaseAdmin().from("markets")
+    .select("code,name,sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status")
+    .order("name");
+  if (error) throw new Error("Lecture des marchés indisponible.");
+  return shippingMarkets(data ?? []);
+}
+
+export class DeliveryError extends Error {}
+
 export type CheckoutShippingOption = {
   code: string;
   label: string;
   priceCents: number;
-  minDays: number | null;
-  maxDays: number | null;
-  requirements: string[];
-  connectionId: string;
-  logisticsName: string;
   snapshot: {
+    connectionId: string;
     sourceCountry: string;
+    volumeCm3: number;
     destinationCountry: string;
     weightG: number;
     wrapWeightG: number;
@@ -34,7 +41,7 @@ function requirementLabel(type: string): string {
     recipientAddress: "adresse", city: "ville", iossNumber: "donnée fiscale d’importation",
     dutyNo: "numéro fiscal/douanier", recipientId: "identifiant du destinataire",
   };
-  return labels[type] ?? type;
+  return labels[type] ?? "information de livraison";
 }
 
 function optionKey(connectionId: string, option: AdapterShippingOption): string {
@@ -82,10 +89,9 @@ function validateShippingRules(option: CheckoutShippingOption, shipping: Shippin
   return null;
 }
 
-async function resolveShippingContext(lines: CartLine[], destinationCountry: string, shipping?: ShippingAddress) {
-  const cart = await loadCart(lines);
+async function resolveShippingContext(cart: CartDetail, destinationCountry: string, shipping?: ShippingAddress) {
   if (cart.blocked) throw new Error("Le panier doit être valide avant de calculer la livraison.");
-  const physical = cart.items.filter((item) => item.product.kind === "physical");
+  const physical = cart.items.filter((item) => item.product.kind === "physical" && item.product.seller_type === "supplier");
   if (!physical.length) return null;
 
   const db = supabaseAdmin();
@@ -94,7 +100,7 @@ async function resolveShippingContext(lines: CartLine[], destinationCountry: str
   const [mappingResult, connectionResult, variantResult] = await Promise.all([
     db.from("product_supplier_mappings").select("id,product_id,variant_id,external_sku,external_variant_id,enabled,available,supplier_qty,last_synced_at,destination_countries,logistics_properties,supplier_weight_g,supplier_volume_cm3,supplier_connection_id,priority").in("product_id", productIds).eq("enabled", true),
     db.from("supplier_connections").select("id,enabled,fulfillment_mode,auto_order_enabled,sync_interval_seconds,config,adapter,provider_key").eq("enabled", true),
-    db.from("product_variants").select("id,product_id,weight_g").in("id", variantIds),
+    variantIds.length ? db.from("product_variants").select("id,weight_g").in("id", variantIds) : { data: [], error: null },
   ]);
   if (mappingResult.error) throw new Error("Impossible de lire le routage fournisseur.");
   if (connectionResult.error) throw new Error("Impossible de lire les connexions fournisseur.");
@@ -107,10 +113,10 @@ async function resolveShippingContext(lines: CartLine[], destinationCountry: str
 
   for (const item of physical) {
     const matches = (mappingResult.data ?? []).filter((m) =>
-      m.product_id === item.product.id &&
+      m.product_id === item.product.id && connectionById.has(m.supplier_connection_id) &&
       (m.variant_id ? m.variant_id === item.variant?.id : !item.variant) &&
       (!Array.isArray(m.destination_countries) || !m.destination_countries.length || m.destination_countries.includes(destinationCountry))
-    ).sort((a, b) => Number(b.priority ?? 100) - Number(a.priority ?? 100));
+    ).sort((a, b) => Number(a.priority ?? 100) - Number(b.priority ?? 100));
     const mapping = matches[0];
     if (!mapping) throw new Error("Aucun routage fournisseur disponible pour « " + item.product.title + " ».");
     const connection = connectionById.get(mapping.supplier_connection_id);
@@ -140,10 +146,10 @@ async function resolveShippingContext(lines: CartLine[], destinationCountry: str
   if (contexts.size !== 1) throw new Error("Ce panier combine plusieurs fournisseurs physiques. La sélection de livraison multi-fournisseur doit être configurée avant la vente.");
   const [ctx] = contexts.values();
   const wrapWeightG = Math.max(0, Math.round(Number(ctx.connection.config?.logistics_wrap_weight_g ?? 60)));
-  const totalGoodsAmountEur = cart.subtotal / 100;
+  const totalGoodsAmountEur = physical.reduce((sum, { total }) => sum + total, 0) / 100;
   if (!ctx.props.size) ctx.props.add("COMMON");
   return {
-    cart, connection: ctx.connection, skuLines: ctx.skuLines, productProperties: [...ctx.props],
+    connection: ctx.connection, skuLines: ctx.skuLines, productProperties: [...ctx.props],
     weightG: Math.max(1, Math.round(ctx.weightG)), volumeCm3: Math.max(0.001, ctx.volumeCm3), wrapWeightG, totalGoodsAmountEur, shipping: shipping ?? {},
   };
 }
@@ -158,10 +164,8 @@ async function normalizeOptions(
   return rows.map((row) => ({
     code: optionKey(connectionId, row), label: row.label,
     priceCents: Math.max(1, toEurCents(Math.round(row.totalUsd * 100), "USD", rates)),
-    minDays: row.minDays, maxDays: row.maxDays,
-    requirements: [...new Set(row.requirements.filter((r) => r.type !== "iossNumber").map((r) => requirementLabel(r.type)))],
-    connectionId, logisticsName: row.logisticsName,
     snapshot: {
+      connectionId,
       sourceCountry: String(base.connection.config?.cj_from_country_code ?? "CN").toUpperCase(),
       destinationCountry, weightG: base.weightG, volumeCm3: base.volumeCm3, wrapWeightG: base.wrapWeightG,
       totalGoodsAmountEur: base.totalGoodsAmountEur, quotedAt: new Date().toISOString(),
@@ -171,10 +175,10 @@ async function normalizeOptions(
 }
 
 export async function quoteCartShippingOptions(
-  lines: CartLine[], destinationCountry = "FR", shipping?: ShippingAddress,
+  cart: CartDetail, destinationCountry: string, shipping?: ShippingAddress,
 ): Promise<CheckoutShippingOption[]> {
   const country = destinationCountry.trim().toUpperCase();
-  const base = await resolveShippingContext(lines, country, shipping);
+  const base = await resolveShippingContext(cart, country, shipping);
   if (!base) return [];
   const adapter = String(base.connection.adapter ?? "").toLowerCase();
   const provider = String(base.connection.provider_key ?? "").toLowerCase();
@@ -196,16 +200,16 @@ export async function quoteCartShippingOptions(
   });
   const options = await normalizeOptions(base.connection.id, country, base, rows);
   if (!options.length) throw new Error("Aucune méthode de livraison valide n’est disponible pour cette destination et ce panier.");
-  return options;
+  return options.filter((option) => option.code.length <= 120);
 }
 
 export async function revalidateCartShippingSelection(
-  lines: CartLine[], destinationCountry: string, selectedCode: string, shipping: ShippingAddress,
+  cart: CartDetail, destinationCountry: string, selectedCode: string, shipping: ShippingAddress, email: string,
 ): Promise<CheckoutShippingOption> {
-  const options = await quoteCartShippingOptions(lines, destinationCountry, shipping);
+  const options = await quoteCartShippingOptions(cart, destinationCountry, shipping);
   const selected = options.find((x) => x.code === selectedCode);
-  if (!selected) throw new Error("La méthode de livraison choisie n’est plus disponible. Rechargez la page et choisissez une option proposée.");
-  const ruleError = validateShippingRules(selected, shipping);
-  if (ruleError) throw new Error(ruleError);
+  if (!selected) throw new DeliveryError("La méthode de livraison choisie n’est plus disponible. Rechargez la page et choisissez une option proposée.");
+  const ruleError = validateShippingRules(selected, { ...shipping, email });
+  if (ruleError) throw new DeliveryError(ruleError);
   return selected;
 }

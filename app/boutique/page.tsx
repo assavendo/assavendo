@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { physicalSalesEnabled } from "@/lib/product-rules";
 import { getCatalog } from "@/lib/catalog";
 import { parseFilters } from "@/lib/search";
 import { CatalogView } from "@/components/CatalogView";
 
+const title = physicalSalesEnabled ? "Boutique Assavendo" : "Catalogue numérique et services";
+const intro = physicalSalesEnabled ? "Retrouvez les produits et services disponibles, leurs tarifs et leurs modalités de livraison." : "Parcourez les produits numériques et les services web disponibles dans le catalogue Assavendo.";
+
 export const metadata: Metadata = {
-  title: "Catalogue numérique et services",
-  description: "Produits numériques et services Assavendo : recherche, filtres et informations détaillées.",
+  title, description: intro,
   alternates: { canonical: "/boutique" },
 };
 export const revalidate = 60;
@@ -15,5 +18,5 @@ export default async function Boutique({ searchParams }: { searchParams: Promise
   const catalog = await getCatalog();
   const filters = parseFilters(sp);
   const page = Number(Array.isArray(sp.page) ? sp.page[0] : sp.page) || 1;
-  return <CatalogView catalog={catalog} filters={filters} basePath="/boutique" page={page} title={filters.q ? "Résultats de recherche" : "Catalogue numérique et services"} intro={filters.q ? undefined : "Parcourez les produits numériques et les services web disponibles dans le catalogue Assavendo."} />;
+  return <CatalogView catalog={catalog} filters={filters} basePath="/boutique" page={page} title={filters.q ? "Résultats de recherche" : title} intro={filters.q ? undefined : intro} />;
 }

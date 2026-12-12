@@ -8,7 +8,8 @@ import { eur } from "@/lib/types";
 import { siteUrl } from "@/lib/env";
 import { ActionsBar, Comments, ReviewForm, Reviews } from "@/components/ProductSocial";
 import { AddToCart } from "@/components/AddToCart";
-import { breadcrumb, getBrands, getCategories, getVariants } from "@/lib/catalog";
+import { breadcrumb, getBrands, getCategories, getVariants, priceFrom } from "@/lib/catalog";
+import { checkoutBlockers, checkoutClosed } from "@/lib/checkout";
 import { isAvailable } from "@/lib/search";
 import Link from "next/link";
 import { currentCustomer } from "@/lib/customer";
@@ -38,17 +39,19 @@ export default async function ProductPage({
   const [allVariants, cats, brands] = await Promise.all([getVariants(), getCategories(), getBrands()]);
   const variants = allVariants.filter((v) => v.product_id === p.id);
   const cat = cats.find((c) => c.id === p.category_id) ?? null; const crumbs = breadcrumb(cats, cat); const brand = brands.find((b) => b.id === p.brand_id);
+  const { cents, from } = priceFrom(p, variants);
+  const closed = checkoutBlockers(p.kind === "physical" || cents > 0).length > 0;
   const available = isAvailable(p, variants);
   const cust = await currentCustomer();
   const isFav = cust ? Boolean((await cust.sb.from("favorites").select("product_id").eq("user_id", cust.user.id).eq("product_id", p.id).maybeSingle()).data) : false;
   const attrDefs = [...(cat?.attributes ?? []), ...(cat?.parent_id ? cats.find((c) => c.id === cat.parent_id)?.attributes ?? [] : [])];
   const attrRows = attrDefs.filter((a) => p.attributes?.[a.key] !== undefined && p.attributes[a.key] !== "").map((a) => ({ label: a.label, value: typeof p.attributes![a.key] === "boolean" ? (p.attributes![a.key] ? "Oui" : "Non") : `${p.attributes![a.key]}${a.unit ? ` ${a.unit}` : ""}` }));
-  const old = p.compare_at_cents && p.compare_at_cents > p.price_cents ? p.compare_at_cents : null;
+  const old = p.compare_at_cents && p.compare_at_cents > cents ? p.compare_at_cents : null;
   const delivery = p.kind === "digital" ? "Téléchargement immédiat après confirmation du paiement" : p.kind === "physical" && p.seller_type === "supplier" ? "Livraison calculée selon la destination, le poids du panier et la méthode choisie" : p.kind === "physical" && p.delivery_min_days != null && p.delivery_max_days != null ? `Livraison en ${p.delivery_min_days === p.delivery_max_days ? p.delivery_min_days : `${p.delivery_min_days} à ${p.delivery_max_days}`} jour${p.delivery_max_days > 1 ? "s" : ""}${p.shipping_cents ? ` · ${eur(p.shipping_cents)}` : " · livraison offerte"}` : null;
   const vid = await visitorId(false);
   let liked = false;
   if (vid && process.env.SUPABASE_SECRET_KEY) { const { data } = await supabaseAdmin().from("product_likes").select("product_id").eq("product_id", p.id).eq("visitor_id", vid).maybeSingle(); liked = !!data; }
-  const ld = { "@context": "https://schema.org", "@type": "Product", name: p.title, ...(brand ? { brand: { "@type": "Brand", name: brand.name } } : {}), ...(p.sku ? { sku: p.sku } : {}), ...(p.gtin ? { gtin: p.gtin } : {}), description: p.summary, image: p.images.map((i) => publicImageUrl(i.url, p.seller_type === "supplier")), offers: { "@type": "Offer", priceCurrency: "EUR", price: (p.price_cents / 100).toFixed(2), availability: available ? "https://schema.org/InStock" : "https://schema.org/OutOfStock", url: `${siteUrl}/boutique/${p.slug}` }, /* Pas d'aggregateRating : les avis ne sont pas des achats vérifiés de façon exploitable par les moteurs de recherche. */ };
+  const ld = { "@context": "https://schema.org", "@type": "Product", name: p.title, ...(brand ? { brand: { "@type": "Brand", name: brand.name } } : {}), ...(p.sku ? { sku: p.sku } : {}), ...(p.gtin ? { gtin: p.gtin } : {}), description: p.summary, image: p.images.map((i) => publicImageUrl(i.url, p.seller_type === "supplier")), offers: { "@type": "Offer", priceCurrency: "EUR", price: (cents / 100).toFixed(2), availability: available && !closed ? "https://schema.org/InStock" : "https://schema.org/OutOfStock", url: `${siteUrl}/boutique/${p.slug}` }, /* Pas d'aggregateRating : les avis ne sont pas des achats vérifiés de façon exploitable par les moteurs de recherche. */ };
   return (
     <div className="section"><div className="wrap">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
@@ -63,10 +66,11 @@ export default async function ProductPage({
           <p>{p.summary}</p>
           {stats.reviews ? <p><span className="stars" aria-hidden="true">★</span> <strong>{stats.rating.toFixed(1)}</strong> <span className="muted">({stats.reviews} avis{stats.verifiedReviews ? `, dont ${stats.verifiedReviews} d'acheteurs` : ""})</span></p> : null}
           {brand ? <p className="muted small">Marque : {brand.name}</p> : null}
-          <p className="price">{p.price_cents ? eur(p.price_cents) : "Gratuit"}{old ? <> <s className="price-old"><span className="sr-only">Ancien prix </span>{eur(old)}</s></> : null}</p>
+          <p className="price">{from ? "À partir de " : ""}{cents ? eur(cents) : "Gratuit"}{old ? <> <s className="price-old"><span className="sr-only">Ancien prix </span>{eur(old)}</s></> : null}</p>
           {!available ? <p className="stock out" role="status">Épuisé</p> : null}
           <ul className="plain facts">{delivery ? <li>{delivery}</li> : null}{p.kind === "physical" && p.return_days ? <li>Retour possible sous {p.return_days} jours</li> : null}{p.warranty_months ? <li>Garantie {p.warranty_months} mois</li> : null}{p.origin_country ? <li>Origine : {p.origin_country}</li> : null}{p.sku ? <li>Référence : {p.sku}</li> : null}</ul>
-          <AddToCart p={p} variants={variants} slug={p.slug} notice={sp.panier} />
+          {closed ? <p className="notice" role="status">{checkoutClosed} <Link href="/contact">Nous écrire</Link></p>
+            : <AddToCart p={p} variants={variants} slug={p.slug} notice={sp.panier} />}
           <form action={toggleFavorite} style={{ marginTop: ".6rem" }}><input type="hidden" name="productId" value={p.id} /><input type="hidden" name="back" value={`/boutique/${p.slug}`} /><button className="btn btn-ghost btn-sm" type="submit" aria-pressed={isFav}>{isFav ? "♥ Dans mes favoris" : "♡ Ajouter aux favoris"}</button></form>
           {p.demo_url ? <p style={{ marginTop: "1rem" }}><a className="btn btn-ghost" href={p.demo_url} target="_blank" rel="noopener noreferrer">Essayer la démonstration</a></p> : null}
           <ActionsBar productId={p.id} slug={p.slug} title={p.title} likes={stats.likes} shares={stats.shares} liked={liked} />

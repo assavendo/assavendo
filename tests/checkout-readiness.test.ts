@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkoutBlockers, deliveryOptions, parseCheckout, shippingMarkets } from "../lib/checkout.ts";
+
+const legal = {
+  LEGAL_NAME: "Assavendo", LEGAL_FORM: "Entreprise individuelle", LEGAL_SIRET: "12345678901234",
+  LEGAL_ADDRESS: "1 rue de Test, 75000 Paris", LEGAL_EMAIL: "legal@example.fr", LEGAL_DIRECTOR: "A. Exemple",
+};
+const base = {
+  NEXT_PUBLIC_SUPABASE_URL: "https://db.example", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "public",
+  SUPABASE_SECRET_KEY: "secret", RESEND_API_KEY: "resend", CONTACT_FROM_EMAIL: "noreply@example.fr",
+  CONTACT_TO_EMAIL: "contact@example.fr", ...legal,
+};
+const form = (values: Record<string, string>) => {
+  const data = new FormData();
+  for (const [k, v] of Object.entries(values)) data.set(k, v);
+  return data;
+};
+
+test("checkout: bloque la vente payante tant que Stripe ou les éléments légaux manquent", () => {
+  assert.ok(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_test_x" }).includes("STRIPE_WEBHOOK_SECRET"));
+  assert.ok(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x", VERCEL_ENV: "production" }).some((x) => x.includes("Live")));
+  assert.ok(checkoutBlockers(true, { ...base, LEGAL_SIRET: "", STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x" }).includes("LEGAL_SIRET"));
+  assert.deepEqual(checkoutBlockers(true, { ...base, STRIPE_SECRET_KEY: "sk_live_x", STRIPE_WEBHOOK_SECRET: "whsec_x", VERCEL_ENV: "production", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "site", TURNSTILE_SECRET_KEY: "turnstile", IP_HASH_SALT: "a stable long random salt" }), []);
+  assert.ok(checkoutBlockers(false, { ...base, NODE_ENV: "production" }).includes("TURNSTILE_SECRET_KEY"));
+});
+
+test("checkout: champs d'adresse conditionnels, waiver numérique obligatoire et total non fiable", () => {
+  const common = { email: " A@Example.fr ", terms: "on", expected_total: "1250", buyer_country: "FR" };
+  const digital = parseCheckout(form(common), { hasPhysical: false, hasPaidDigital: false });
+  assert.equal(digital.ok, true);
+  if (digital.ok) { assert.equal(digital.email, "a@example.fr"); assert.equal(digital.shipping, null); assert.equal(digital.expectedTotal, 1250); assert.equal(digital.country, "FR"); }
+  assert.equal(parseCheckout(form({ email: common.email, terms: common.terms, expected_total: common.expected_total }), { hasPhysical: false, hasPaidDigital: false }).ok, false);
+  assert.equal(parseCheckout(form(common), { hasPhysical: false, hasPaidDigital: true }).ok, false);
+  assert.equal(parseCheckout(form({ ...common, waiver: "on" }), { hasPhysical: false, hasPaidDigital: true }).ok, true);
+  assert.equal(parseCheckout(form(common), { hasPhysical: true, hasPaidDigital: false }).ok, false);
+  const physical = parseCheckout(form({ ...common, name: "Awa Test", line1: "1 rue de Paris", postal_code: "75000", city: "Paris", country: "FR", shipping_method: "standard" }), { hasPhysical: true, hasPaidDigital: false });
+  assert.equal(physical.ok, true);
+  assert.equal(parseCheckout(form({ ...common, expected_total: "12.50" }), { hasPhysical: false, hasPaidDigital: false }).ok, false);
+});
+
+test("checkout: seuls les marchés explicitement prêts sont expédiables", () => {
+  const row = { code: "FR", name: "France", sell_enabled: true, ship_enabled: true, tax_status: "legacy", shipping_status: "approved", compliance_status: "approved", pricing_status: "approved", payment_status: "approved" };
+  assert.deepEqual(shippingMarkets([row, { ...row, code: "DE", sell_enabled: false }, { ...row, code: "GB", payment_status: "pending" }]), [{ code: "FR", name: "France" }]);
+  assert.deepEqual(deliveryOptions(490, null), [{ code: "standard", label: "Livraison standard", priceCents: 490 }]);
+  assert.deepEqual(deliveryOptions(490, [{ code: "cj:air", label: "Express", priceCents: 810 }]), [{ code: "cj:air", label: "Express", priceCents: 1300 }]);
+});

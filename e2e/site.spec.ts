@@ -62,7 +62,10 @@ test("aucun numéro dans les adresses du catalogue", async ({ page }) => {
   }
 });
 
-test("les catégories physiques ne sont plus exposées dans le catalogue public", async ({ page }) => {
+test("les catégories physiques et filtres physiques restent masqués par défaut", async ({ page }) => {
+  await page.goto("/boutique");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Catalogue numérique et services");
+  await expect(page.getByText("Produits physiques", { exact: true })).toHaveCount(0);
   for (const path of ["/categorie/electronique", "/categorie/smartphones"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page introuvable");
@@ -100,8 +103,12 @@ test("rapport d'outil : le bouton de correction transmet le résultat au formula
   });
 
   await page.goto("/problemes/site-invisible-sur-google");
+  // Attendre l'hydratation React avant de remplir le champ contrôlé et soumettre le formulaire.
+  await page.waitForLoadState("networkidle");
   await page.getByLabel("Adresse de la page à analyser").fill("exemple.fr/ma-page");
+  const response = page.waitForResponse((r) => r.url().includes("/api/tools/seo") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Lancer l'analyse" }).click();
+  expect((await response).status()).toBe(200);
   await expect(page.getByRole("link", { name: "Faire corriger ma page" })).toBeVisible();
   await page.getByRole("link", { name: "Faire corriger ma page" }).click();
 

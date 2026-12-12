@@ -7,9 +7,11 @@ import { supabaseAdmin, supabaseServer } from "@/lib/supabase/server";
 import { slugify } from "@/lib/slug";
 import { toolKeys } from "@/lib/tool-keys";
 import { slugProblem, validatePublishable } from "@/lib/content-rules";
+import { publicationIssue } from "@/lib/product-rules";
 import { isAllowedImageUrl } from "@/lib/images";
 import { allow } from "@/lib/rate-limit";
 import { formValues } from "@/lib/form";
+import { sendCartOrderEmail } from "@/lib/orders";
 import { esc, sendEmail } from "@/lib/email";
 import { siteUrl } from "@/lib/env";
 
@@ -123,7 +125,7 @@ export async function deleteProblem(form: FormData) {
 const productSchema = z.object({
   id: z.string().uuid().optional().or(z.literal("")), title: z.string().trim().min(2, "Le nom du produit est obligatoire.").max(180, "Le nom du produit est trop long (180 caractères maximum)."), slug: text(80).optional(),
   summary: z.string().trim().min(12, "Le résumé doit faire au moins 12 caractères.").max(500), description: text(8000),
-  kind: z.enum(["digital", "service", "physical"]), price: z.coerce.number().min(0).max(100000), status: z.enum(["draft", "published", "archived"]),
+  kind: z.enum(["digital", "service", "physical"]), price: z.string().trim().regex(/^\d+(?:[.,]\d{1,2})?$/, "Saisissez le prix en euros (0 pour gratuit).").transform((s) => Number(s.replace(",", "."))).pipe(z.number().max(100000)), status: z.enum(["draft", "published", "archived"]),
   demo_url: z.string().url().optional().or(z.literal("")), deliverable_path: text(300).optional(), deliverable_name: text(200).optional(),
 });
 const optInt = (form: FormData, k: string, max = 1_000_000): number | null | "invalid" => {
@@ -145,23 +147,34 @@ export async function saveProduct(_: unknown, form: FormData): Promise<AdminStat
   if (cents > 0 && cents < 50) return fail("Stripe exige un montant d'au moins 0,50 €.");
   const images = [...form.getAll("img_url")].map((u, i) => ({ url: String(u), alt: String(form.getAll("img_alt")[i] ?? ""), credit: String(form.getAll("img_credit")[i] ?? "") || undefined })).filter((i) => i.url);
   if (images.some((i) => !isAllowedImageUrl(i.url))) return fail("Une image ne provient pas d'une source autorisée (Unsplash ou vos envois) : elle ne s'afficherait pas.");
-  if (d.status === "published" && images.length === 0) return fail("Ajoutez au moins une image avant de publier.");
-  if (d.status === "published" && images.some((i) => !i.alt)) return fail("Chaque image publiée doit avoir un texte alternatif.");
+  const listing = {
+    title: d.title, slug: slugify(d.slug || d.title), summary: d.summary, description: d.description,
+    price_cents: cents, features: lines(form.get("features")), images, category_id: String(form.get("category_id") ?? "") || null,
+  };
+  const issue = publicationIssue(listing);
+  if (d.status === "published" && issue) return fail(issue);
   let id = d.id || undefined;
   // Un produit numérique ne peut pas être publié sans fichier livrable réellement enregistré.
   if (d.status === "published" && d.kind === "digital") {
-    const hasNew = Boolean(d.deliverable_path);
-    const { data: existing } = id ? await sb.from("product_deliverables").select("product_id").eq("product_id", id).maybeSingle() : { data: null };
-    if (!hasNew && !existing) return fail("Un produit numérique publié doit avoir un fichier livrable : envoyez-le avant de publier.");
+    const { data: existing } = id && !d.deliverable_path
+      ? await sb.from("product_deliverables").select("storage_path").eq("product_id", id).maybeSingle() : { data: null };
+    const path = d.deliverable_path || existing?.storage_path;
+    if (!path || !(await sb.storage.from("deliverables").exists(path)).data) {
+      return fail("Fichier introuvable dans le stockage privé. Envoyez le livrable avant de publier.");
+    }
   }
-  const row: Record<string, unknown> = { title: d.title, slug: slugify(d.slug || d.title), summary: d.summary, description: d.description, kind: d.kind, price_cents: cents, features: lines(form.get("features")), images, demo_url: d.demo_url || null, status: d.status, allow_comments: form.get("allow_comments") === "on", allow_reviews: form.get("allow_reviews") === "on" };
+  // Pour une nouvelle association, rendre la fiche visible seulement après la liaison réussie.
+  const publishAfterUpload = d.status === "published" && d.kind === "digital" && !!d.deliverable_path;
+  const { category_id: catId, ...fields } = listing;
+  const row: Record<string, unknown> = { ...fields, kind: d.kind, demo_url: d.demo_url || null,
+    status: publishAfterUpload ? "draft" : d.status, allow_comments: form.get("allow_comments") === "on", allow_reviews: form.get("allow_reviews") === "on" };
   // Champs de catalogue : présents seulement si la migration catalogue est appliquée (le formulaire les affiche alors)
   if (form.has("category_id")) {
-    const catId = String(form.get("category_id") ?? "") || null;
     let attrDefs: { key: string; type: string; values?: string[] }[] = [];
     if (catId) {
-      const { data: cat } = await sb.from("categories").select("id, parent_id, sellable, note, attributes").eq("id", catId).maybeSingle();
+      const { data: cat } = await sb.from("categories").select("id, kind, parent_id, sellable, note, attributes").eq("id", catId).maybeSingle();
       if (!cat) return fail("Catégorie introuvable.");
+      if (d.status === "published" && cat.kind !== d.kind) return fail("Le type du produit et la catégorie choisie doivent correspondre.");
       if (d.status === "published" && !cat.sellable) return fail("Publication impossible : " + (cat.note || "cette famille n'est pas encore validée pour la vente."));
       attrDefs = [...(cat.attributes ?? [])];
       if (cat.parent_id) { const { data: par } = await sb.from("categories").select("attributes").eq("id", cat.parent_id).maybeSingle(); attrDefs = [...attrDefs, ...(par?.attributes ?? [])]; }
@@ -221,9 +234,13 @@ export async function saveProduct(_: unknown, form: FormData): Promise<AdminStat
     if (error || !data) return fail(error?.code === "23505" ? "Cette adresse (slug) existe déjà." : (error?.message ?? "Enregistrement impossible."));
     id = data.id;
   }
-  if (d.deliverable_path) {
+  if (d.kind === "digital" && d.deliverable_path) {
     const { error } = await sb.from("product_deliverables").upsert({ product_id: id!, storage_path: d.deliverable_path, file_name: d.deliverable_name || "fichier" });
     if (error) return fail("Produit enregistré, mais le fichier livrable n'a pas pu être rattaché : " + error.message);
+  }
+  if (publishAfterUpload) {
+    const { error } = await sb.from("products").update({ status: "published" }).eq("id", id!).select("id").single();
+    if (error) return fail("Le fichier est enregistré, mais la publication du brouillon a échoué.");
   }
   revalidateTag("products"); revalidateTag("brands"); revalidatePath("/"); revalidatePath("/boutique"); revalidatePath("/numerique"); revalidatePath("/promotions"); revalidatePath("/admin/produits");
   if (!d.id) redirect(`/admin/produits?id=${id}&cree=1`);
@@ -448,6 +465,16 @@ export async function setMessageStatus(form: FormData) {
 // ---------------------------------------------------------------- commandes : rapprochement paiement / livraison
 const orderId = (form: FormData) => z.string().uuid().parse(form.get("id"));
 
+/** Reprise manuelle, notamment pour les commandes gratuites sans webhook Stripe. */
+export async function retryOrderEmail(form: FormData) {
+  const { sb } = await requireAdmin();
+  const id = orderId(form);
+  const { data } = await sb.from("orders").select("id").eq("id", id).eq("status", "paid")
+    .eq("needs_review", false).is("product_id", null).is("email_sent_at", null).maybeSingle();
+  if (data && !(await sendCartOrderEmail(supabaseAdmin(), id))) throw new Error("Confirmation non envoyée. Vérifiez les fichiers et le service d’e-mail.");
+  revalidatePath("/admin/commandes");
+}
+
 /** Désactive immédiatement le lien de téléchargement d'une commande. */
 export async function revokeDownload(form: FormData) {
   const { sb } = await requireAdmin();
@@ -484,8 +511,8 @@ export async function updateFulfilment(form: FormData) {
   }).safeParse(Object.fromEntries(form));
   if (!parsed.success) throw new Error("Suivi invalide : le lien de suivi doit commencer par https://.");
   const d = parsed.data;
-  const { data: cur } = await sb.from("orders").select("fulfilment, status, customer_email, order_number, access_token, order_items(kind)").eq("id", d.id).maybeSingle();
-  if (!cur || cur.status !== "paid") throw new Error("Seule une commande payée peut être expédiée.");
+  const { data: cur } = await sb.from("orders").select("fulfilment, status, needs_review, customer_email, order_number, access_token, order_items(kind)").eq("id", d.id).maybeSingle();
+  if (!cur || cur.status !== "paid" || cur.needs_review) throw new Error("Seule une commande payée peut être expédiée.");
   const items = (cur.order_items ?? []) as { kind: string }[];
   if (!items.some((i) => i.kind === "physical")) throw new Error("Cette commande ne contient aucun article physique.");
   if (cur.fulfilment === "delivered" && d.fulfilment !== "delivered") throw new Error("Une commande livrée ne peut pas revenir à un état antérieur.");

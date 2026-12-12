@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { physicalSalesEnabled } from "@/lib/product-rules";
 import { ProductCard } from "./ProductCard";
 import { applyFilters, buildDocs, facet, filtersToParams, type Filters, type SortKey } from "@/lib/search";
 import { breadcrumb, childrenOf, countByCategory, families_, type Catalog } from "@/lib/catalog";
@@ -6,7 +7,7 @@ import type { AttrDef, Category } from "@/lib/types";
 
 const PAGE = 24;
 const SORTS: [SortKey, string][] = [["pertinence", "Pertinence"], ["nouveautes", "Nouveautés"], ["prix-asc", "Prix croissant"], ["prix-desc", "Prix décroissant"]];
-const KINDS = [["", "Tous"], ["digital", "Téléchargements"], ["service", "Services"]] as const;
+const KINDS = [["", "Tous"], ["digital", "Téléchargements"], ["service", "Services"], ["physical", "Produits physiques"]] as const;
 
 type Props = { catalog: Catalog; filters: Filters; basePath: string; category?: Category | null; page?: number; promoOnly?: boolean; title: string; intro?: string };
 
@@ -56,7 +57,7 @@ export function CatalogView({ catalog, filters, basePath, category, page = 1, pr
               <label className="f-label" htmlFor="f-tri">Trier par</label>
               <select id="f-tri" name="tri" defaultValue={filters.sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
               <fieldset><legend className="f-label">Type</legend>
-                {KINDS.map(([v, l]) => <label key={v} className="f-check"><input type="radio" name="type" value={v} defaultChecked={filters.kind === v} /> {l}</label>)}
+                {KINDS.filter(([v]) => v !== "physical" || physicalSalesEnabled).map(([v, l]) => <label key={v} className="f-check"><input type="radio" name="type" value={v} defaultChecked={filters.kind === v} /> {l}</label>)}
               </fieldset>
               <fieldset><legend className="f-label">Prix (€)</legend>
                 <div className="f-row"><label className="sr-only" htmlFor="f-min">Prix minimum</label><input id="f-min" name="min" inputMode="decimal" placeholder="Min" defaultValue={filters.min ?? ""} /><label className="sr-only" htmlFor="f-max">Prix maximum</label><input id="f-max" name="max" inputMode="decimal" placeholder="Max" defaultValue={filters.max ?? ""} /></div>
@@ -89,7 +90,7 @@ export function CatalogView({ catalog, filters, basePath, category, page = 1, pr
             <div className="cards pgrid">{shown.map((p) => <ProductCard key={p.id} p={p} variants={variants} />)}</div>
           ) : (
             <div className="empty">
-              {pool.length === 0 ? <><h2 style={{ fontSize: "1.4rem" }}>{promoOnly ? "Aucune promotion en ce moment" : "Le catalogue se remplit"}</h2><p>{promoOnly ? "Nous n'affichons une réduction que lorsqu'elle est réelle et vérifiable." : "Nous ne mettons en vente que des produits numériques et des services web dont la fiche est complète. Les autres familles restent masquées du catalogue public."}</p><Link className="btn btn-primary" href="/contact?sujet=Id%C3%A9e%20de%20produit">Proposer un produit ou un besoin</Link></>
+              {pool.length === 0 ? <><h2 style={{ fontSize: "1.4rem" }}>{promoOnly ? "Aucune promotion en ce moment" : "Aucun produit en vente pour le moment"}</h2><p>{promoOnly ? "Nous n'affichons une réduction que lorsqu'elle est réelle et vérifiable." : "Vous avez un projet web ? Décrivez votre besoin pour recevoir une proposition avec un périmètre, un délai et un prix."}</p><Link className="btn btn-primary" href="/contact?sujet=Demande%20de%20devis">Demander un devis</Link></>
                 : <><h2 style={{ fontSize: "1.4rem" }}>Aucun résultat</h2><p>Aucun produit ne correspond à ces critères. Retirez un filtre ou vérifiez l&apos;orthographe.</p>{hasFilters ? <Link className="btn btn-primary" href={basePath}>Réinitialiser les filtres</Link> : null}</>}
             </div>
           )}

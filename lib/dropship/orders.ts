@@ -1,32 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { callSupplierOrder, checkSupplierOrderStatus, getSupplierBalanceUsd, loadSupplierConnection } from "./connector";
 import { getRatesToEur } from "./fx";
-
-type Item = {
-  id: string; product_id: string; variant_id: string | null; title: string; variant_label: string | null;
-  sku: string | null; qty: number; unit_price_cents: number; kind: string;
-};
-
-type Mapping = {
-  id: string; supplier_connection_id: string; product_id: string; variant_id: string | null; external_sku: string;
-  external_product_id: string | null; external_variant_id: string | null; enabled: boolean; available: boolean;
-  supplier_qty: number; supplier_cost_cents: number | null; supplier_currency: string | null; last_synced_at: string | null;
-  priority: number; destination_countries: string[]; logistics_properties?: string[];
-};
-
-function isFresh(mapping: Mapping, intervalSeconds: number): boolean {
-  if (!mapping.last_synced_at) return false;
-  const age = Date.now() - new Date(mapping.last_synced_at).getTime();
-  return age <= Math.max(intervalSeconds * 3, 1800) * 1000;
-}
-
-async function connectionMap(ids: string[]) {
-  if (!ids.length) return new Map<string, Awaited<ReturnType<typeof loadSupplierConnection>>>();
-  const rows = await Promise.all(ids.map(async (id) => {
-    try { return [id, await loadSupplierConnection(id)] as const; } catch { return null; }
-  }));
-  return new Map(rows.filter(Boolean) as [string, Awaited<ReturnType<typeof loadSupplierConnection>>][]);
-}
+import { planSupplierOrder } from "./order-plan";
 
 function modeFor(connection: Awaited<ReturnType<typeof loadSupplierConnection>>): "manual" | "auto" {
   return connection.fulfillment_mode === "auto" && connection.auto_order_enabled ? "auto" : "manual";
@@ -44,170 +19,63 @@ async function markOrderNeedsReview(orderId: string, message: string) {
 
 export async function queueSupplierOrders(orderId: string) {
   const db = supabaseAdmin();
+  const skip = { queued: 0, manual: 0, needsReview: false };
+  const review = { ...skip, needsReview: true };
   const { data: order, error: orderError } = await db.from("orders")
-    .select("id,order_number,created_at,status,customer_email,shipping,billing,currency,amount_cents,subtotal_cents,fulfilment,shipping_method_code,shipping_method_label,shipping_quote")
+    .select("order_number,status,needs_review,fulfilment,shipping,shipping_method_code,shipping_quote")
     .eq("id", orderId).maybeSingle();
   if (orderError || !order) throw new Error(orderError?.message || "Commande introuvable.");
-  if (order.status !== "paid") return { queued: 0, manual: 0, needsReview: false };
+  if (order.status !== "paid" || order.needs_review || order.fulfilment !== "to_prepare") return skip;
 
   const { data: items, error: itemsError } = await db.from("order_items")
-    .select("id,product_id,variant_id,title,variant_label,sku,qty,unit_price_cents,kind")
-    .eq("order_id", orderId).eq("kind", "physical");
+    .select("id,product_id,variant_id,qty,products!inner(seller_type)")
+    .eq("order_id", orderId).eq("kind", "physical").eq("products.seller_type", "supplier");
   if (itemsError) throw itemsError;
-  if (!(items ?? []).length) return { queued: 0, manual: 0, needsReview: false };
+  if (!items?.length) return skip;
 
+  // La cotation ne couvre qu'une connexion : ne jamais basculer de fournisseur après paiement.
+  const quote = order.shipping_quote;
+  const connectionId = quote?.connectionId ?? order.shipping_method_code?.split(":")[0];
+  const country = order.shipping?.country ?? order.shipping?.address?.country;
+  if (!connectionId || !quote?.providerOption?.logisticsName || quote.destinationCountry !== country) return review;
+  const idempotencyKey = `${orderId}:${connectionId}`;
+  const existing = await db.from("supplier_orders").select("id").eq("idempotency_key", idempotencyKey).maybeSingle();
+  if (existing.error) throw existing.error;
+  if (existing.data) return skip;
+
+  const connection = await loadSupplierConnection(connectionId);
+  if (!connection.enabled) return review;
   const { data: mappings, error: mappingError } = await db.from("product_supplier_mappings")
-    .select("id,supplier_connection_id,product_id,variant_id,external_sku,external_product_id,external_variant_id,enabled,available,supplier_qty,supplier_cost_cents,supplier_currency,last_synced_at,priority,destination_countries,logistics_properties")
-    .eq("enabled", true);
+    .select("id,supplier_connection_id,product_id,variant_id,external_sku,external_product_id,external_variant_id,enabled,available,supplier_qty,supplier_cost_cents,supplier_currency,last_synced_at,destination_countries")
+    .eq("enabled", true).eq("supplier_connection_id", connectionId).in("product_id", [...new Set(items.map((i) => i.product_id))]).order("priority");
   if (mappingError) throw mappingError;
+  const plan = planSupplierOrder(items, mappings ?? [], connection, country, Number(connection.config?.max_supplier_order_cents ?? 100000));
+  if (!plan) return review;
 
-  const connections = await connectionMap([...new Set((mappings ?? []).map((m: Mapping) => m.supplier_connection_id))]);
-  const country = String((order.shipping as { country?: string; countryCode?: string } | null)?.countryCode ?? (order.shipping as { country?: string } | null)?.country ?? "").trim().toUpperCase();
-  const supportsCountry = (m: Mapping) => !m.destination_countries?.length || !country || m.destination_countries.includes(country);
+  const mode = modeFor(connection);
+  const group = await db.from("supplier_order_groups").upsert({ order_id: orderId, status: mode === "auto" ? "processing" : "pending" },
+    { onConflict: "order_id", ignoreDuplicates: true }).select("id").maybeSingle();
+  if (group.error) throw group.error;
+  const current = group.data ? group : await db.from("supplier_order_groups").select("id").eq("order_id", orderId).single();
+  if (!current.data) throw new Error("Groupe fournisseur introuvable.");
 
-  const selected = new Map<string, { connectionId: string; mapping: Mapping; items: Item[]; ready: boolean }>();
-  let needsReview = false;
-
-  for (const item of (items ?? []) as Item[]) {
-    const candidates = (mappings ?? []).filter((m: Mapping) =>
-      m.product_id === item.product_id &&
-      m.enabled &&
-      (m.variant_id === item.variant_id || (!m.variant_id && !item.variant_id)) &&
-      supportsCountry(m) &&
-      connections.has(m.supplier_connection_id)
-    );
-
-    const ranked = candidates.sort((a, b) => {
-      const ca = connections.get(a.supplier_connection_id)!;
-      const cb = connections.get(b.supplier_connection_id)!;
-      const aReady = a.available && a.supplier_qty >= item.qty && a.supplier_cost_cents != null &&
-        String(a.supplier_currency).toLowerCase() === "eur" &&
-        isFresh(a, Number(ca.sync_interval_seconds ?? 900));
-      const bReady = b.available && b.supplier_qty >= item.qty && b.supplier_cost_cents != null &&
-        String(b.supplier_currency).toLowerCase() === "eur" &&
-        isFresh(b, Number(cb.sync_interval_seconds ?? 900));
-      if (aReady !== bReady) return aReady ? -1 : 1;
-      if (a.priority !== b.priority) return a.priority - b.priority;
-      return (a.supplier_cost_cents ?? Number.MAX_SAFE_INTEGER) - (b.supplier_cost_cents ?? Number.MAX_SAFE_INTEGER);
-    });
-
-    const chosen = ranked[0];
-    if (!chosen) {
-      needsReview = true;
-      continue;
-    }
-
-    const connection = connections.get(chosen.supplier_connection_id)!;
-    const ready = Boolean(
-      chosen.available &&
-      chosen.supplier_qty >= item.qty &&
-      chosen.supplier_cost_cents != null &&
-      String(chosen.supplier_currency).toLowerCase() === "eur" &&
-      isFresh(chosen, Number(connection.sync_interval_seconds ?? 900))
-    );
-    if (!ready) needsReview = true;
-
-    const key = chosen.supplier_connection_id + ":" + chosen.id;
-    const group = selected.get(key);
-    if (group) group.items.push(item);
-    else selected.set(key, {
-      connectionId: chosen.supplier_connection_id,
-      mapping: chosen,
-      items: [item],
-      ready,
-    });
-  }
-
-  if (needsReview) {
-    await markOrderNeedsReview(orderId, "La commande physique est bloquée : au moins une ligne fournisseur n'est pas entièrement routable, disponible et fraîche. Aucun fournisseur ne sera sollicité partiellement.");
-    return { queued: 0, manual: 0, needsReview: true };
-  }
-
-  for (const [, group] of selected) {
-    const connection = connections.get(group.connectionId);
-    if (!connection) {
-      await markOrderNeedsReview(orderId, "Connexion fournisseur introuvable avant création de la commande fournisseur.");
-      return { queued: 0, manual: 0, needsReview: true };
-    }
-    const subtotalSupplierCost = group.items.reduce((sum, item) => sum + Number(group.mapping.supplier_cost_cents ?? 0) * item.qty, 0);
-    const maxOrder = Number(connection.config?.max_supplier_order_cents ?? 100000);
-    if (subtotalSupplierCost > maxOrder) {
-      await markOrderNeedsReview(orderId, "Le plafond de commande fournisseur est dépassé; aucune commande fournisseur partielle ne sera créée.");
-      return { queued: 0, manual: 0, needsReview: true };
-    }
-  }
-
-  let queued = 0;
-  let manual = 0;
-  for (const [, group] of selected) {
-    const connectionId = group.connectionId;
-    const connection = connections.get(connectionId);
-    if (!connection) { needsReview = true; continue; }
-    const fulfillmentMode = modeFor(connection);
-    const subtotalSupplierCost = group.items.reduce((sum, item) => sum + Number(group.mapping.supplier_cost_cents ?? 0) * item.qty, 0);
-    const maxOrder = Number(connection.config?.max_supplier_order_cents ?? 100000);
-    const groupReady = group.ready && subtotalSupplierCost <= maxOrder;
-
-    const { data: existingGroup, error: groupReadError } = await db.from("supplier_order_groups").select("id").eq("order_id", orderId).maybeSingle();
-    if (groupReadError) throw groupReadError;
-    const orderGroupId = existingGroup?.id ? String(existingGroup.id) : null;
-    let groupId = orderGroupId;
-    if (!groupId) {
-      const created = await db.from("supplier_order_groups").insert({ order_id: orderId, status: groupReady ? (fulfillmentMode === "auto" ? "processing" : "pending") : "needs_review" }).select("id").single();
-      if (created.error || !created.data) throw created.error ?? new Error("Impossible de créer le groupe fournisseur.");
-      groupId = String(created.data.id);
-    } else if (!groupReady) {
-      const { error } = await db.from("supplier_order_groups").update({ status: "needs_review" }).eq("id", groupId);
-      if (error) throw error;
-    }
-
-    const idempotencyKey = orderId + ":" + connectionId;
-    const { data: existingOrder, error: existingOrderError } = await db.from("supplier_orders")
-      .select("id,status,fulfillment_mode").eq("idempotency_key", idempotencyKey).maybeSingle();
-    if (existingOrderError) throw existingOrderError;
-    if (existingOrder) continue;
-
-    const supplierStatus = !groupReady ? "needs_review" : fulfillmentMode === "manual" ? "manual_pending" : "queued";
-    const { data: supplierOrder, error: supplierOrderError } = await db.from("supplier_orders").insert({
-      order_group_id: groupId,
-      supplier_connection_id: connectionId,
-      order_id: orderId,
-      status: supplierStatus,
-      fulfillment_mode: fulfillmentMode,
-      logistics_name: typeof (order.shipping_quote as { providerOption?: { logisticsName?: unknown } } | null)?.providerOption?.logisticsName === "string"
-        ? String((order.shipping_quote as { providerOption?: { logisticsName?: unknown } }).providerOption?.logisticsName) : null,
-      client_reference: String(order.order_number || orderId),
-      currency: "eur",
-      supplier_total_cents: subtotalSupplierCost,
-      idempotency_key: idempotencyKey,
-      next_attempt_at: fulfillmentMode === "auto" && groupReady ? new Date().toISOString() : null,
-    }).select("id").single();
-    if (supplierOrderError || !supplierOrder) throw supplierOrderError ?? new Error("Impossible de créer la commande fournisseur.");
-
-    const { error: deleteItemError } = await db.from("supplier_order_items").delete().eq("supplier_order_id", supplierOrder.id);
-    if (deleteItemError) throw deleteItemError;
-    const itemStatus = groupReady ? "queued" : "failed";
-    for (const item of group.items) {
-      const { error } = await db.from("supplier_order_items").insert({
-        supplier_order_id: supplierOrder.id, order_item_id: item.id, mapping_id: group.mapping.id,
-        external_sku: group.mapping.external_sku, external_product_id: group.mapping.external_product_id,
-        external_variant_id: group.mapping.external_variant_id, quantity: item.qty,
-        supplier_unit_cost_cents: Number(group.mapping.supplier_cost_cents ?? 0),
-        currency: String(group.mapping.supplier_currency ?? "eur").toLowerCase(), status: itemStatus,
-      });
-      if (error) throw error;
-    }
-    if (groupReady) {
-      if (fulfillmentMode === "auto") queued += 1; else manual += 1;
-    } else needsReview = true;
-  }
-
-  if (needsReview) await markOrderNeedsReview(orderId, "La commande physique nécessite une vérification du routage, du stock ou de la configuration fournisseur.");
-  else {
-    const { error } = await db.from("orders").update({ needs_review: false, review_note: null, fulfilment: "to_prepare" }).eq("id", orderId).eq("status", "paid");
-    if (error) throw error;
-  }
-  return { queued, manual, needsReview };
+  // Ne rendre la commande visible au worker qu'une fois TOUTES les lignes enregistrées.
+  const created = await db.from("supplier_orders").upsert({
+    order_group_id: current.data.id, supplier_connection_id: connectionId, order_id: orderId,
+    status: "needs_review", fulfillment_mode: mode, logistics_name: quote.providerOption.logisticsName,
+    client_reference: order.order_number || orderId, currency: "eur", supplier_total_cents: plan.totalCents,
+    idempotency_key: idempotencyKey,
+  }, { onConflict: "idempotency_key", ignoreDuplicates: true }).select("id").maybeSingle();
+  if (created.error) throw created.error;
+  if (!created.data) return skip;
+  const supplierOrderId = created.data.id;
+  const inserted = await db.from("supplier_order_items").insert(plan.items.map((i) => ({ ...i, supplier_order_id: supplierOrderId, currency: "eur", status: "queued" })));
+  if (inserted.error) throw inserted.error;
+  const ready = await db.from("supplier_orders").update({
+    status: mode === "auto" ? "queued" : "manual_pending", next_attempt_at: mode === "auto" ? new Date().toISOString() : null,
+  }).eq("id", supplierOrderId).eq("status", "needs_review");
+  if (ready.error) throw ready.error;
+  return { queued: mode === "auto" ? 1 : 0, manual: mode === "manual" ? 1 : 0, needsReview: false };
 }
 
 function orderContext(order: Record<string, unknown>, supplierItems: Array<Record<string, unknown>>) {
@@ -254,13 +122,17 @@ async function dispatchOne(supplierOrderId: string) {
   const current = claim.data;
 
   const { data: order, error: orderError } = await db.from("orders")
-    .select("id,order_number,created_at,status,customer_email,shipping,billing,currency,amount_cents,subtotal_cents,fulfilment,shipping_method_code,shipping_method_label,shipping_quote")
+    .select("id,order_number,created_at,status,needs_review,customer_email,shipping,billing,currency,amount_cents,subtotal_cents,fulfilment,shipping_method_code,shipping_method_label,shipping_quote")
     .eq("id", current.order_id).maybeSingle();
   const { data: items, error: itemError } = await db.from("supplier_order_items")
     .select("id,mapping_id,external_sku,external_product_id,external_variant_id,quantity,supplier_unit_cost_cents,currency,order_items(title,variant_label)")
     .eq("supplier_order_id", supplierOrderId);
   if (orderError || itemError || !order || !items?.length) throw new Error(orderError?.message ?? itemError?.message ?? "Commande fournisseur incomplète.");
 
+  if (order.status !== "paid" || order.needs_review || order.fulfilment !== "to_prepare") {
+    await db.from("supplier_orders").update({ status: order.status === "refunded" ? "canceled" : "needs_review" }).eq("id", supplierOrderId);
+    return { skipped: true };
+  }
   const connection = await loadSupplierConnection(current.supplier_connection_id);
   if (!connection.enabled || modeFor(connection) !== "auto") {
     await db.from("supplier_orders").update({ status: "needs_review", last_error: "La connexion fournisseur n'est plus en mode automatique." }).eq("id", supplierOrderId);
@@ -281,7 +153,7 @@ async function dispatchOne(supplierOrderId: string) {
   const { data: liveMappings, error: liveMappingError } = await db.from("product_supplier_mappings")
     .select("id,available,supplier_qty,last_synced_at,supplier_cost_cents,supplier_currency")
     .in("id", mappingIds);
-  if (liveMappingError || !liveMappings?.length) throw new Error("Impossible de revalider le stock fournisseur.");
+  if (liveMappingError || liveMappings?.length !== mappingIds.length) throw new Error("Impossible de revalider le stock fournisseur.");
   for (const mapping of liveMappings) {
     const item = items.find((x: any) => String(x.mapping_id) === String(mapping.id));
     const connectionInterval = Number(connection.sync_interval_seconds ?? 900);

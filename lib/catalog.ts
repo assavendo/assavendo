@@ -1,6 +1,7 @@
 // Accès au catalogue de la boutique. Lecture seule, publique (RLS) ; mis en cache court.
 import { unstable_cache } from "next/cache";
 import { families } from "@/content/taxonomy";
+import { isStorefrontKind } from "./product-rules";
 import { isSupabaseConfigured } from "./env";
 import { supabasePublic } from "./supabase/server";
 import { DataUnavailable, getPublishedProducts } from "./data";
@@ -37,14 +38,14 @@ export const getBrands = unstable_cache(async (): Promise<Brand[]> => {
 export const getVariants = unstable_cache(async (): Promise<Variant[]> => {
   if (!isSupabaseConfigured) return [];
   const { data, error } = await supabasePublic().from("product_variants").select("*").eq("active", true).order("sort");
-  if (error) return [];
+  if (error) throw new DataUnavailable("variantes", error);
   return (data ?? []) as Variant[];
 }, ["variants"], { revalidate: 60, tags: ["products"] });
 
 export type Catalog = { products: Product[]; categories: Category[]; brands: Brand[]; variants: Variant[] };
 export async function getCatalog(): Promise<Catalog> {
   const [products, allCategories, brands, variants] = await Promise.all([getPublishedProducts(), getCategories(), getBrands(), getVariants()]);
-  const categories = allCategories.filter((c) => c.kind === "digital" || c.kind === "service");
+  const categories = allCategories.filter((c) => isStorefrontKind(c.kind));
   const productIds = new Set(products.map((p) => p.id));
   return { products, categories, brands, variants: variants.filter((v) => productIds.has(v.product_id)) };
 }
@@ -69,8 +70,8 @@ export function countByCategory(cats: Category[], products: Product[]): Map<stri
 
 /** Prix « à partir de » d'un produit à variantes ; sinon le prix du produit. */
 export function priceFrom(p: Product, variants: Variant[]): { cents: number; from: boolean } {
-  const prices = variants.filter((v) => v.product_id === p.id && v.price_cents != null).map((v) => v.price_cents as number);
-  if (!prices.length) return { cents: p.price_cents, from: false };
-  const min = Math.min(p.price_cents, ...prices);
-  return { cents: min, from: prices.some((x) => x !== p.price_cents) };
+  const prices = variants.filter((v) => v.product_id === p.id && v.active && (!p.track_stock || v.stock_qty > 0))
+    .map((v) => v.price_cents ?? p.price_cents);
+  if (!prices.length || p.kind !== "physical") return { cents: p.price_cents, from: false };
+  return { cents: Math.min(...prices), from: new Set(prices).size > 1 };
 }

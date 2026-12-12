@@ -4,6 +4,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { MobileCta } from "@/components/MobileCta";
 import { siteUrl } from "@/lib/env";
+import { isStorefrontKind } from "@/lib/product-rules";
 import { getCategories } from "@/lib/catalog";
 
 export const metadata: Metadata = {
@@ -31,7 +32,7 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const families = (await getCategories())
-    .filter((c) => !c.parent_id && (c.kind === "digital" || c.kind === "service"))
+    .filter((c) => !c.parent_id && isStorefrontKind(c.kind))
     .sort((a, b) => a.sort - b.sort)
     .map((c) => ({ slug: c.slug, name: c.name }));
 

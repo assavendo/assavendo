@@ -2,7 +2,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { MAX_LINES, MAX_QTY, readCart, writeCart, type CartLine } from "@/lib/cart";
+import { MAX_LINES, MAX_QTY, isCurrentCheckout, readCart, writeCart, type CartLine } from "@/lib/cart";
+import { fetchStoreProducts } from "@/lib/data";
+import { checkoutReceipt } from "@/lib/orders";
 import { supabasePublic } from "@/lib/supabase/server";
 
 const ids = z.object({ p: z.string().uuid(), v: z.string().uuid().optional().or(z.literal("")), q: z.coerce.number().int().min(1).max(MAX_QTY).default(1) });
@@ -14,10 +16,10 @@ export async function addToCart(form: FormData) {
   const parsed = ids.safeParse({ p: form.get("p"), v: form.get("v") ?? "", q: form.get("q") ?? 1 });
   if (!parsed.success) redirect(`${safeBack}?panier=invalide`);
   const { p, v, q } = parsed.data;
-  const db = supabasePublic();
-  const { data: prod } = await db.from("products").select("id, kind, price_cents, status").eq("id", p).eq("status", "published").maybeSingle();
-  if (!prod || (prod.price_cents > 0 && prod.price_cents < 50 && !v)) redirect(`${safeBack}?panier=indisponible`);
-  const { data: vars } = await db.from("product_variants").select("id, price_cents").eq("product_id", p).eq("active", true);
+  const [prod] = await fetchStoreProducts([p]);
+  if (!prod) redirect(`${safeBack}?panier=indisponible`);
+  const { data: vars, error } = await supabasePublic().from("product_variants").select("id").eq("product_id", p).eq("active", true);
+  if (error) redirect(`${safeBack}?panier=indisponible`);
   if (prod.kind === "physical" && vars?.length && !v) redirect(`${safeBack}?panier=declinaison`);
   if (v && !vars?.some((x) => x.id === v)) redirect(`${safeBack}?panier=indisponible`);
   const cart = await readCart();
@@ -46,4 +48,6 @@ export async function removeFromCart(form: FormData) {
   revalidatePath("/panier");
 }
 
-export async function clearCart() { await writeCart([]); }
+export async function clearPaidCart(sessionId: string) {
+  if (await isCurrentCheckout(sessionId) && (await checkoutReceipt(sessionId))?.status === "paid") await writeCart([]);
+}

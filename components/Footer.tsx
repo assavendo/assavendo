@@ -7,7 +7,7 @@ export function Footer() {
         <div className="foot-grid">
           <div><h2>Assavendo</h2><p>Développement web full-stack, diagnostic technique et produits numériques. Les prestations sont définies sur un périmètre écrit avant intervention.</p></div>
           <div><h2>Problèmes web</h2><ul><li><Link href="/">Catalogue des problèmes</Link></li><li><Link href="/services">Services &amp; solutions</Link></li><li><Link href="/offres">Offres de service</Link></li><li><Link href="/methode">Méthode et questions</Link></li></ul></div>
-          <div><h2>Produits numériques</h2><ul><li><Link href="/boutique">Catalogue</Link></li><li><Link href="/numerique">Tout le numérique</Link></li><li><Link href="/aide">Aide</Link></li></ul></div>
+          <div><h2>Boutique</h2><ul><li><Link href="/boutique">Catalogue</Link></li><li><Link href="/numerique">Tout le numérique</Link></li><li><Link href="/aide">Aide</Link></li></ul></div>
           <div><h2>Nous joindre</h2><ul><li><Link href="/contact?sujet=Demande%20de%20diagnostic">Demander un diagnostic</Link></li></ul></div>
           <div><h2>Informations</h2><ul><li><Link href="/mentions-legales">Mentions légales</Link></li><li><Link href="/confidentialite">Confidentialité</Link></li><li><Link href="/conditions-de-vente">Conditions de vente</Link></li></ul></div>
         </div>

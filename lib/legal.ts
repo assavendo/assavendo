@@ -1,11 +1,14 @@
 /** Public seller details are supplied explicitly; do not infer a legal identity from Stripe. */
 export function legalInfo(env: Record<string, string | undefined> = process.env) {
-  const country = env.LEGAL_COUNTRY?.trim().toUpperCase();
+  // The owner explicitly confirmed UK establishment and individual sole-trader status.
+  // Keep these known facts as defaults; never infer a company number or VAT registration.
+  const country = env.LEGAL_COUNTRY?.trim().toUpperCase() || "GB";
+  const form = env.LEGAL_FORM?.trim() || "Sole trader (individual)";
   const info = {
     country,
     name: env.LEGAL_NAME?.trim(),
     businessName: env.LEGAL_BUSINESS_NAME?.trim() || "Assavendo",
-    form: env.LEGAL_FORM?.trim(),
+    form,
     registration: env.LEGAL_REGISTRATION?.trim(),
     // No VAT number is inferred or published unless one is explicitly configured.
     vat: env.LEGAL_VAT?.trim(),

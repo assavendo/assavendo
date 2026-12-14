@@ -10,7 +10,7 @@ const statusLabel: Record<string, string> = {
 };
 const statuses = ["pending", "approved", "rejected", "legacy"];
 const statusSelect = (name: string, current: string, label: string) => (
-  <label className="field"><span>{label}</span><select name={name} defaultValue={current}>
+  <label className="field"><span>{label}</span><select className="input" name={name} defaultValue={current}>
     {statuses.map((value) => <option key={value} value={value}>{statusLabel[value]}</option>)}
   </select></label>
 );
@@ -44,12 +44,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <h2 id="commerce-settings-title">Commerce, devise et marges</h2>
       <p className="notice">La devise du catalogue et du checkout est actuellement l’euro. Les autres devises ne seront proposées qu’après adaptation des prix, conversions, remboursements, affichage et paiements.</p>
       {settings ? <form action={saveStoreSettings} className="form-grid">
-        <label className="field"><span>Devise du catalogue</span><select name="currency" defaultValue="EUR"><option value="EUR">EUR — euro (seule devise prise en charge)</option></select></label>
-        <label className="field"><span>Marge par défaut des nouveaux mappings fournisseur (%)</span><input type="number" name="default_margin_percent" min="0" max="90" step="0.1" defaultValue={(settings.default_supplier_margin_bps / 100).toFixed(1)} required /></label>
-        <label className="field"><span>Markup par défaut des nouveaux mappings (€)</span><input type="number" name="default_markup_eur" min="0" max="100000" step="0.01" defaultValue={(settings.default_supplier_markup_cents / 100).toFixed(2)} required /></label>
+        <label className="field"><span>Devise du catalogue</span><select className="input" name="currency" defaultValue="EUR"><option value="EUR">EUR — euro (seule devise prise en charge)</option></select></label>
+        <label className="field"><span>Marge par défaut des nouveaux mappings fournisseur (%)</span><input className="input" type="number" name="default_margin_percent" min="0" max="90" step="0.1" defaultValue={(settings.default_supplier_margin_bps / 100).toFixed(1)} required /></label>
+        <label className="field"><span>Markup par défaut des nouveaux mappings (€)</span><input className="input" type="number" name="default_markup_eur" min="0" max="100000" step="0.01" defaultValue={(settings.default_supplier_markup_cents / 100).toFixed(2)} required /></label>
         <label className="field"><span>Commande en ligne (interrupteur administrateur)</span><span><input type="checkbox" name="checkout_enabled" defaultChecked={settings.checkout_enabled} /> Autoriser le checkout si les autres garde-fous sont également satisfaits</span></label>
         <p className="muted small" style={{ gridColumn: "1 / -1" }}>Cette commande ne peut pas contourner la variable de déploiement COMMERCE_CHECKOUT_ENABLED, les marchés non validés, les contrôles de paiement, ni les exigences de livraison. La marge par défaut sert uniquement aux nouveaux mappings; les règles enregistrées restent inchangées.</p>
-        <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison (obligatoire, conservée dans l’audit)</span><input name="reason" minLength={15} maxLength={500} required placeholder="Ex. mise à jour de la politique de marge, décision datée…" /></label>
+        <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison (obligatoire, conservée dans l’audit)</span><input className="input" name="reason" minLength={15} maxLength={500} required placeholder="Ex. mise à jour de la politique de marge, décision datée…" /></label>
         <button className="btn btn-primary" type="submit">Enregistrer les réglages</button>
       </form> : <p className="muted">Les réglages globaux n’ont pas encore été provisionnés par la migration.</p>}
     </section>
@@ -63,10 +63,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <details className="panel" style={{ margin: "1rem 0" }}>
         <summary>Ajouter un marché (créé fermé et en attente)</summary>
         <form action={createMarket} className="form-grid" style={{ marginTop: "1rem" }}>
-          <label className="field"><span>Code à deux lettres</span><input name="code" required minLength={2} maxLength={2} pattern="[A-Z]{2}" placeholder="TZ" /></label>
-          <label className="field"><span>Nom affiché</span><input name="name" required minLength={2} maxLength={100} /></label>
-          <label className="field"><span>Langue par défaut</span><input name="language" required pattern="[a-z]{2}(-[A-Z]{2})?" defaultValue="fr" /></label>
-          <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison (obligatoire)</span><input name="reason" required minLength={15} maxLength={500} /></label>
+          <label className="field"><span>Code à deux lettres</span><input className="input" name="code" required minLength={2} maxLength={2} pattern="[A-Z]{2}" placeholder="TZ" /></label>
+          <label className="field"><span>Nom affiché</span><input className="input" name="name" required minLength={2} maxLength={100} /></label>
+          <label className="field"><span>Langue par défaut</span><input className="input" name="language" required pattern="[a-z]{2}(-[A-Z]{2})?" defaultValue="fr" /></label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison (obligatoire)</span><input className="input" name="reason" required minLength={15} maxLength={500} /></label>
           <button className="btn btn-primary" type="submit">Ajouter désactivé</button>
         </form>
       </details>
@@ -86,14 +86,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               {statusSelect("compliance_status", m.compliance_status, "Conformité")}
               {statusSelect("pricing_status", m.pricing_status, "Prix")}
               {statusSelect("payment_status", m.payment_status, "Paiement")}
-              <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison du changement (obligatoire)</span><input name="reason" required minLength={15} maxLength={500} /></label>
+              <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison du changement (obligatoire)</span><input className="input" name="reason" required minLength={15} maxLength={500} /></label>
               <button className="btn btn-primary" type="submit">Enregistrer ce marché</button>
             </form>
             <details style={{ marginTop: ".7rem" }}><summary>Supprimer ce marché (uniquement s’il est inutilisé)</summary>
               <form action={deleteMarket} className="form-grid" style={{ marginTop: ".6rem" }}>
                 <input type="hidden" name="code" value={m.code} />
-                <label className="field"><span>Tapez SUPPRIMER</span><input name="confirm" required pattern="SUPPRIMER" /></label>
-                <label className="field"><span>Raison (obligatoire)</span><input name="reason" required minLength={15} maxLength={500} /></label>
+                <label className="field"><span>Tapez SUPPRIMER</span><input className="input" name="confirm" required pattern="SUPPRIMER" /></label>
+                <label className="field"><span>Raison (obligatoire)</span><input className="input" name="reason" required minLength={15} maxLength={500} /></label>
                 <button className="btn btn-danger" type="submit">Supprimer {m.code}</button>
               </form>
             </details>

@@ -227,7 +227,7 @@ export default async function CentreIA({ searchParams }: { searchParams: Promise
       <form action={saveAiBudget} className="buy-form" style={{ marginTop: "1rem" }}>
         <label className="field">Scope<select className="input" name="scope_type"><option>global</option><option>provider</option><option>account</option><option>agent</option><option>workflow</option><option>task</option><option>team</option></select></label>
         <label className="field">Identifiant<input className="input" name="scope_id" defaultValue="assavendo" required/></label>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: ".5rem" }}>
+        <div className="admin-form-grid admin-form-grid-4" style={{ gap: ".5rem" }}>
           <input className="input" name="daily_limit_usd" type="number" min="0" step="0.01" placeholder="Jour USD" defaultValue="25"/>
           <input className="input" name="weekly_limit_usd" type="number" min="0" step="0.01" placeholder="Semaine USD" defaultValue="100"/>
           <input className="input" name="monthly_limit_usd" type="number" min="0" step="0.01" placeholder="Mois USD" defaultValue="300"/>
@@ -245,7 +245,7 @@ export default async function CentreIA({ searchParams }: { searchParams: Promise
       {(routes ?? []).map((r) => <tr key={r.id}><td><span className="muted small">Route</span></td><td colSpan={3}>{r.slug}</td><td>{r.agent_slug} · {r.task_kind}</td><td>{r.required_capability}</td><td>{r.max_latency_ms ? String(r.max_latency_ms) + " ms" : "—"} · {money(Number(r.max_cost_usd))}</td></tr>)}
       </tbody></table></div>
       <form action={saveAiPolicy} className="buy-form" style={{ marginTop: "1rem" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: ".6rem" }}>
+        <div className="admin-form-grid admin-form-grid-2">
           <label className="field">Slug policy<input className="input" name="slug" required maxLength={120} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="support-auto-send"/></label>
           <label className="field">Nom<input className="input" name="name" required maxLength={160} placeholder="Policy support"/></label>
         </div>
@@ -269,18 +269,18 @@ export default async function CentreIA({ searchParams }: { searchParams: Promise
       {(workflows ?? []).length === 0 ? <p className="muted">Aucun workflow enregistré.</p> : <div className="table-scroll"><table className="tbl"><thead><tr><th>Workflow</th><th>Trigger</th><th>Statut</th><th>Version</th><th>Mis à jour</th></tr></thead><tbody>{(workflows ?? []).map((w) => <tr key={w.id}><td><strong>{w.name}</strong><br/><span className="muted small">{w.slug}</span></td><td>{w.trigger_type}</td><td>{w.status}</td><td>{w.version}</td><td>{fmt(w.updated_at)}</td></tr>)}</tbody></table></div>}
       <h3 style={{ fontSize: "1.05rem", marginTop: "1rem" }}>Créer une version de workflow</h3>
       <form action={saveAiWorkflow} className="buy-form">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: ".6rem" }}>
+        <div className="admin-form-grid admin-form-grid-2">
           <label className="field">Slug<input className="input" name="slug" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required maxLength={80} placeholder="support-daily-review"/></label>
           <label className="field">Nom<input className="input" name="name" required maxLength={120}/></label>
         </div>
         <label className="field">Description<textarea className="input" name="description" rows={2} maxLength={1000}/></label>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: ".6rem" }}>
+        <div className="admin-form-grid admin-form-grid-4">
           <label className="field">Trigger<select className="input" name="trigger_type"><option value="manual">manual</option><option value="schedule">schedule</option><option value="event">event</option><option value="condition">condition</option></select></label>
           <label className="field">Statut<select className="input" name="status"><option value="draft">draft</option><option value="active">active</option><option value="paused">paused</option><option value="disabled">disabled</option></select></label>
           <label className="field">Intervalle (min)<input className="input" name="interval_minutes" type="number" min="1" max="1440" defaultValue="60"/></label>
           <label className="field">Action<select className="input" name="step_action"><option value="noop">noop</option><option value="agent.run">agent.run</option><option value="tool.authorize">tool.authorize</option><option value="approval.create">approval.create</option></select></label>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: ".6rem" }}>
+        <div className="admin-form-grid admin-form-grid-3">
           <label className="field">Agent<input className="input" name="agent_slug" placeholder="support"/></label>
           <label className="field">Outil<input className="input" name="tool_slug" placeholder="create_support_draft"/></label>
           <label className="field">Policy<input className="input" name="policy_slug" placeholder="default_agent_safety"/></label>

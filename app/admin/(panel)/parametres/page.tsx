@@ -70,14 +70,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <button className="btn btn-primary" type="submit">Ajouter désactivé</button>
         </form>
       </details>
-      {!markets.length ? <p className="muted">Aucun marché disponible.</p> : <div className="table-scroll"><table className="tbl">
+      {!markets.length ? <p className="muted">Aucun marché disponible.</p> : <div className="table-scroll markets-table-scroll"><table className="tbl markets-table">
         <thead><tr><th>Destination</th><th>Canaux</th><th>Contrôles</th><th>Réglages</th></tr></thead>
         <tbody>{markets.map((m) => <tr key={m.code}>
           <td><strong>{m.name}</strong><br /><code>{m.code}</code> · {m.currency.toUpperCase()} · {m.language}</td>
           <td>Numérique : {m.digital_sell_enabled ? "activé" : "fermé"}<br />Physique : {m.physical_sell_enabled ? "activé" : "fermé"}</td>
           <td>Fiscalité {statusLabel[m.tax_status]}<br />Transport {statusLabel[m.shipping_status]}<br />Conformité {statusLabel[m.compliance_status]}<br />Prix {statusLabel[m.pricing_status]}<br />Paiement {statusLabel[m.payment_status]}</td>
           <td><details><summary>Modifier {m.code}</summary>
-            <form action={saveMarketSettings} className="form-grid" style={{ minWidth: "min(520px, 75vw)", marginTop: ".8rem" }}>
+            <form action={saveMarketSettings} className="form-grid market-settings-form" style={{ marginTop: ".8rem" }}>
               <input type="hidden" name="code" value={m.code} />
               <label className="field"><span><input type="checkbox" name="digital_sell_enabled" defaultChecked={m.digital_sell_enabled} /> Vendre le numérique</span></label>
               <label className="field"><span><input type="checkbox" name="physical_sell_enabled" defaultChecked={m.physical_sell_enabled} /> Vendre le physique</span></label>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkoutBlockers, deliveryOptions, digitalMarkets, parseCheckout, shippingMarkets } from "../lib/checkout.ts";
+import { checkoutBlockers, deliveryOptions, digitalMarkets, parseCheckout, shippingMarkets, shippingReadinessMarkets } from "../lib/checkout.ts";
 
 const legal = {
   LEGAL_COUNTRY: "GB", LEGAL_NAME: "Awa Test", LEGAL_FORM: "Sole trader",
@@ -58,4 +58,6 @@ test("checkout: numérique ne requiert pas de transport, mais garde les contrôl
     { code: "DE", name: "Allemagne" },
   ]);
   assert.deepEqual(shippingMarkets([row, noShipping]), [{ code: "FR", name: "France" }]);
+  // Le routage logistique doit être préconfigurable avant l'ouverture du canal physique.
+  assert.deepEqual(shippingReadinessMarkets([{ ...row, code: "TZ", name: "Tanzanie", physical_sell_enabled: false, ship_enabled: false }]), [{ code: "TZ", name: "Tanzanie" }]);
 });

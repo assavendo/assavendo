@@ -9,7 +9,7 @@ export const isPrivateIp = isBlockedIp;
 
 export class FetchRefused extends Error {}
 
-export type SafeResponse = { url: string; status: number; headers: Record<string, string>; body: string; truncated: boolean; redirects: string[] };
+export type SafeResponse = { url: string; status: number; headers: Record<string, string>; body: string; bytes?: Buffer; truncated: boolean; redirects: string[] };
 
 /** Résolution DNS validée au moment de la connexion (évite le DNS rebinding). Une seule adresse interne dans la réponse suffit à refuser. */
 const guardedLookup: net.LookupFunction = (hostname, options, callback) => {
@@ -50,13 +50,13 @@ export function parseTarget(input: string): URL {
   return url;
 }
 
-type Once = { status: number; headers: Record<string, string>; body: string; truncated: boolean };
-function once(url: URL, method: "GET" | "HEAD", maxBytes: number, idleMs: number, signal: AbortSignal): Promise<Once> {
+type Once = { status: number; headers: Record<string, string>; body: string; bytes?: Buffer; truncated: boolean };
+function once(url: URL, method: "GET" | "HEAD", maxBytes: number, idleMs: number, signal: AbortSignal, binary: boolean, accept: string): Promise<Once> {
   return new Promise((resolve, reject) => {
     const lib = url.protocol === "https:" ? https : http;
     const req = lib.request(url, {
       method, lookup: guardedLookup, timeout: idleMs, signal, maxHeaderSize: 16_384,
-      headers: { "user-agent": "AssavendoBot/1.0 (+https://assavendo.fr/bot)", accept: "text/html,*/*;q=0.8", "accept-encoding": "identity" },
+      headers: { "user-agent": "AssavendoBot/1.0 (+https://assavendo.fr/bot)", accept, "accept-encoding": "identity" },
     }, (res) => {
       const chunks: Buffer[] = []; let size = 0; let truncated = false;
       const headers: Record<string, string> = {};
@@ -67,7 +67,14 @@ function once(url: URL, method: "GET" | "HEAD", maxBytes: number, idleMs: number
         if (size > maxBytes) { truncated = true; chunks.push(c.subarray(0, c.length - (size - maxBytes))); req.destroy(); return; }
         chunks.push(c);
       });
-      const done = () => resolve({ status: res.statusCode ?? 0, headers, body: Buffer.concat(chunks).toString("utf8"), truncated });
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (!res.complete && !truncated) return reject(new FetchRefused("Réponse distante interrompue"));
+        const bytes = Buffer.concat(chunks);
+        resolve({ status: res.statusCode ?? 0, headers, body: binary ? "" : bytes.toString("utf8"), ...(binary ? { bytes } : {}), truncated });
+      };
       res.on("end", done); res.on("close", done);
     });
     // Contrôle supplémentaire : l'adresse réellement connectée doit elle aussi être publique (défense en profondeur).
@@ -81,26 +88,27 @@ function once(url: URL, method: "GET" | "HEAD", maxBytes: number, idleMs: number
   });
 }
 
-export type SafeFetchOptions = { method?: "GET" | "HEAD"; maxBytes?: number; timeoutMs?: number; totalTimeoutMs?: number; maxRedirects?: number; httpsOnly?: boolean };
+export type SafeFetchOptions = { method?: "GET" | "HEAD"; maxBytes?: number; timeoutMs?: number; totalTimeoutMs?: number; maxRedirects?: number; httpsOnly?: boolean; binary?: boolean; accept?: string; redirectAllowed?: (url: URL) => boolean };
 
 /**
  * Lecture publique d'une page : adresses validées à la connexion ET à chaque redirection, taille plafonnée,
  * délai d'inactivité (timeoutMs) ET délai total (totalTimeoutMs). Un serveur qui refuse HEAD est réinterrogé en GET (en-têtes seulement).
  */
 export async function safeFetch(input: string, opts: SafeFetchOptions = {}): Promise<SafeResponse> {
-  const { method = "GET", maxBytes = 1_500_000, timeoutMs = 8000, totalTimeoutMs = 15_000, maxRedirects = 4, httpsOnly = false } = opts;
+  const { method = "GET", maxBytes = 1_500_000, timeoutMs = 8000, totalTimeoutMs = 15_000, maxRedirects = 4, httpsOnly = false, binary = false, accept = "text/html,*/*;q=0.8", redirectAllowed } = opts;
   const signal = AbortSignal.timeout(totalTimeoutMs);
   let url = parseTarget(input);
   if (httpsOnly && url.protocol !== "https:") throw new FetchRefused("HTTPS obligatoire");
   const redirects: string[] = [];
   for (let i = 0; i <= maxRedirects; i++) {
-    let r = await once(url, method, maxBytes, timeoutMs, signal);
-    if (method === "HEAD" && [403, 405, 501].includes(r.status)) r = { ...(await once(url, "GET", 2048, timeoutMs, signal)), body: "", truncated: false };
+    let r = await once(url, method, maxBytes, timeoutMs, signal, binary, accept);
+    if (method === "HEAD" && [403, 405, 501].includes(r.status)) r = { ...(await once(url, "GET", 2048, timeoutMs, signal, binary, accept)), body: "", truncated: false };
     const loc = r.headers["location"];
     if (r.status >= 300 && r.status < 400 && loc) {
       redirects.push(url.toString());
       url = parseTarget(new URL(loc, url).toString());
       if (httpsOnly && url.protocol !== "https:") throw new FetchRefused("Redirection HTTPS vers HTTP refusée");
+      if (redirectAllowed && !redirectAllowed(url)) throw new FetchRefused("Redirection vers une ressource non autorisée");
       continue;
     }
     return { url: url.toString(), ...r, redirects };

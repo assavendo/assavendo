@@ -1,48 +1,49 @@
 import { isAllowedImageUrl } from "@/lib/images";
+import { allow } from "@/lib/rate-limit";
+import { safeFetch } from "@/lib/safe-fetch";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 const MAX_BYTES = 5 * 1024 * 1024;
-const MAX_REDIRECTS = 3;
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 
 export async function GET(request: Request) {
+  if (!(await allow("media-image", 60, 60))) return NextResponse.json({ error: "Trop de requêtes image. Réessayez dans un instant." }, { status: 429 });
   const raw = new URL(request.url).searchParams.get("url");
   if (!raw || !isAllowedImageUrl(raw)) return NextResponse.json({ error: "Image non autorisée." }, { status: 400 });
 
-  let current = raw;
-  for (let attempt = 0; attempt <= MAX_REDIRECTS; attempt += 1) {
-    if (!isAllowedImageUrl(current)) return NextResponse.json({ error: "Redirection d'image non autorisée." }, { status: 400 });
-    const response = await fetch(current, {
-      method: "GET",
-      redirect: "manual",
-      headers: { accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*;q=0.8,*/*;q=0.5" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+  try {
+    // safeFetch valide les DNS et l'adresse connectée, suit uniquement les redirections
+    // vers les hôtes images allowlistés et borne le flux en octets, pas seulement son header.
+    const image = await safeFetch(raw, {
+      maxBytes: MAX_BYTES,
+      timeoutMs: 8000,
+      totalTimeoutMs: 12000,
+      maxRedirects: 3,
+      httpsOnly: true,
+      binary: true,
+      accept: "image/avif,image/webp,image/apng,image/*;q=0.8",
+      redirectAllowed: (url) => isAllowedImageUrl(url.toString()),
     });
+    const contentType = (image.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    if (image.status < 200 || image.status >= 300) return NextResponse.json({ error: "Image distante indisponible." }, { status: 502 });
+    if (!IMAGE_TYPES.has(contentType)) return NextResponse.json({ error: "Format d'image non pris en charge." }, { status: 415 });
+    if (image.truncated || !image.bytes?.length || image.bytes.length > MAX_BYTES) return NextResponse.json({ error: "Image trop volumineuse." }, { status: 413 });
 
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
-      if (!location || attempt === MAX_REDIRECTS) return NextResponse.json({ error: "Trop de redirections." }, { status: 502 });
-      current = new URL(location, current).toString();
-      continue;
-    }
-
-    if (!response.ok) return NextResponse.json({ error: "Image distante indisponible." }, { status: 502 });
-    const contentType = response.headers.get("content-type")?.split(";")[0]?.toLowerCase() ?? "";
-    if (!contentType.startsWith("image/")) return NextResponse.json({ error: "La ressource distante n'est pas une image." }, { status: 415 });
-    const length = Number(response.headers.get("content-length") ?? 0);
-    if (length > MAX_BYTES) return NextResponse.json({ error: "Image trop volumineuse." }, { status: 413 });
-
-    const body = await response.arrayBuffer();
-    if (body.byteLength > MAX_BYTES) return NextResponse.json({ error: "Image trop volumineuse." }, { status: 413 });
-    return new NextResponse(body, {
+    const body = new Uint8Array(image.bytes.length);
+    body.set(image.bytes);
+    return new NextResponse(body.buffer as ArrayBuffer, {
       status: 200,
       headers: {
         "Content-Type": contentType,
+        "Content-Length": String(image.bytes.length),
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Referrer-Policy": "no-referrer",
       },
     });
+  } catch {
+    return NextResponse.json({ error: "Image distante indisponible." }, { status: 502 });
   }
-  return NextResponse.json({ error: "Image non disponible." }, { status: 502 });
 }

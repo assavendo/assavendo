@@ -30,8 +30,12 @@ export async function requireAdmin(nextPath = "/admin"): Promise<AdminContext> {
     sb.auth.mfa.getAuthenticatorAssuranceLevel(),
     sb.auth.mfa.listFactors(),
   ]);
-  if (aalError) console.error("[admin] AAL", aalError.message);
-  if (factorsError) console.error("[admin] MFA factors", factorsError.message);
+  if (aalError || factorsError) {
+    // If Supabase cannot tell us the assurance level or registered factors, do not
+    // treat an API outage as evidence that MFA is not configured.
+    console.error("[admin] MFA assurance unavailable", aalError?.message ?? factorsError?.message);
+    throw new Error("Vérification de sécurité administrateur indisponible.");
+  }
   const mfaRequired = (factors?.totp ?? []).some((f) => f.status === "verified");
   if (mfaRequired && aal?.currentLevel !== "aal2") {
     const safe = /^\/admin(?:\/[a-z0-9/_-]+)?$/.test(nextPath) ? nextPath : "/admin";

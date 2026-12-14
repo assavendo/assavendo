@@ -70,17 +70,30 @@ type MarketRow = ShippingMarket & {
 };
 const ready = (status: string) => status === "approved" || status === "legacy";
 
-/** Physical orders need a verified sale market AND a verified shipping route. */
-export function shippingMarkets(rows: MarketRow[]): ShippingMarket[] {
-  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code) && m.physical_sell_enabled && m.ship_enabled
+/** Markets whose legal, price and payment reviews are complete, independent of a sale switch. */
+export function digitalReadinessMarkets(rows: MarketRow[]): ShippingMarket[] {
+  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code)
+    && [m.tax_status, m.compliance_status, m.pricing_status, m.payment_status].every(ready))
+    .map(({ code, name }) => ({ code, name }));
+}
+
+/** Markets ready for physical routing; a carrier service is configured separately. */
+export function shippingReadinessMarkets(rows: MarketRow[]): ShippingMarket[] {
+  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code)
     && [m.tax_status, m.shipping_status, m.compliance_status, m.pricing_status, m.payment_status].every(ready))
     .map(({ code, name }) => ({ code, name }));
 }
 
-/** Non-shipping orders still need tax, legal/compliance, price and payment readiness. */
+/** Physical orders require explicit channel activation and a fully reviewed market. */
+export function shippingMarkets(rows: MarketRow[]): ShippingMarket[] {
+  return rows.filter((m) => m.physical_sell_enabled && m.ship_enabled
+    && shippingReadinessMarkets([m]).length === 1)
+    .map(({ code, name }) => ({ code, name }));
+}
+
+/** Digital orders require their own activation and retain non-shipping readiness checks. */
 export function digitalMarkets(rows: MarketRow[]): ShippingMarket[] {
-  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code) && m.digital_sell_enabled
-    && [m.tax_status, m.compliance_status, m.pricing_status, m.payment_status].every(ready))
+  return rows.filter((m) => m.digital_sell_enabled && digitalReadinessMarkets([m]).length === 1)
     .map(({ code, name }) => ({ code, name }));
 }
 

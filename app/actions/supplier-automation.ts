@@ -13,7 +13,8 @@ import { syncSupplierConnection } from "@/lib/dropship/sync";
 import { getSupplierProvider } from "@/lib/dropship/providers";
 import { getSupplierAdapter } from "@/lib/dropship/adapters";
 import { loadSupplierConnection } from "@/lib/dropship/connector";
-import { shippingMarkets } from "@/lib/checkout";
+import { shippingReadinessMarkets } from "@/lib/checkout";
+import { safeExternalHttpsUrl } from "@/lib/urls";
 
 const connectionSchema = z.object({
   id: z.string().uuid().optional().or(z.literal("")),
@@ -388,7 +389,7 @@ export async function saveSupplierShippingService(form: FormData) {
     const { data: marketRows, error: marketError } = await supabaseAdmin().from("markets")
       .select("code,name,sell_enabled,digital_sell_enabled,physical_sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status");
     if (marketError) throw new Error("Impossible de vérifier les marchés autorisés.");
-    const approved = new Set(shippingMarkets(marketRows ?? []).map((m) => m.code));
+    const approved = new Set(shippingReadinessMarkets(marketRows ?? []).map((m) => m.code));
     const rejected = destinationCountries.filter((country) => !approved.has(country));
     if (rejected.length) throw new Error("Service non activable : destinations non ouvertes ou non validées : " + rejected.join(", ") + ".");
   }
@@ -450,7 +451,7 @@ export async function recordManualSupplierOrder(form: FormData) {
     external_order_id: z.string().trim().max(180).optional().or(z.literal("")),
     logistics_name: z.string().trim().max(180).optional().or(z.literal("")),
     tracking_number: z.string().trim().max(180).optional().or(z.literal("")),
-    tracking_url: z.string().trim().url().max(500).optional().or(z.literal("")),
+    tracking_url: z.string().trim().url().max(500).refine((url) => safeExternalHttpsUrl(url) !== null, "Le lien doit être une URL HTTPS publique.").optional().or(z.literal("")),
     manual_note: z.string().trim().max(2000).optional().or(z.literal("")),
   }).parse(Object.fromEntries(form));
 

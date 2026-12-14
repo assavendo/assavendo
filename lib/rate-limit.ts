@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { supabaseAdmin } from "./supabase/server";
 import { memoryHit } from "./memory-limit.ts";
+import { hashIp } from "./privacy";
 
 export async function clientIp(): Promise<string> {
   const h = await headers();
@@ -14,7 +15,8 @@ export async function clientIp(): Promise<string> {
 export async function allow(action: string, max: number, windowSeconds: number, subject?: string): Promise<boolean> {
   if (!process.env.SUPABASE_SECRET_KEY && process.env.NODE_ENV !== "production") return true;
   const ip = await clientIp();
-  const keys = subject ? [`${action}:${subject}`, `${action}:ip:${ip}`] : [`${action}:${ip}`];
+  // The persistent rate-limit table must not retain raw IP addresses or visitor IDs.
+  const keys = (subject ? [`${action}:${subject}`, `${action}:ip:${ip}`] : [`${action}:${ip}`]).map(hashIp);
   for (const key of keys) {
     let ok: boolean;
     try {

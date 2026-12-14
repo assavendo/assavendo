@@ -2,6 +2,7 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 import { decryptSecret } from "./crypto";
 import { candidates, classifyFailure, scrub, specificFirst, type KeyRow } from "./policy";
 import { manusCreateTask, manusListMessages, manusTaskDetail } from "./manus";
+import { safeFetch } from "@/lib/safe-fetch";
 
 export type GeneratedImage = {
   ok: true;
@@ -140,10 +141,18 @@ async function manus(secret: string, profile: "standard" | "lite" | "max", input
     const url = messages.ok ? imageFromMessages(messages.data ?? []) : null;
     if (url) {
       try {
-        const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
-        const type = contentType(res.headers.get("content-type"));
-        if (!res.ok || !type) return { ok: false, status: res.status || 502, detail: "Image Manus inaccessible" };
-        const bytes = Buffer.from(await res.arrayBuffer());
+        const res = await safeFetch(url, {
+          maxBytes: MAX_BYTES,
+          timeoutMs: 8000,
+          totalTimeoutMs: 15000,
+          maxRedirects: 2,
+          httpsOnly: true,
+          binary: true,
+          accept: "image/webp,image/png,image/jpeg",
+        });
+        const type = contentType(res.headers["content-type"]);
+        const bytes = res.bytes;
+        if (res.status < 200 || res.status >= 300 || !type || !bytes || res.truncated) return { ok: false, status: res.status || 502, detail: "Image Manus inaccessible ou trop volumineuse" };
         if (!validImage(bytes, type)) return { ok: false, status: 502, detail: "Image Manus invalide" };
         return { ok: true, status: 200, bytes, contentType: type, requestId: task.requestId ?? null };
       } catch (error) {

@@ -29,6 +29,10 @@ export async function startCartCheckout(_: FormState, form: FormData): Promise<F
   if (cart.blocked || !cart.items.length) redirect("/panier");
   // Ne créer ni commande, ni réservation si la boutique ne peut pas les honorer.
   if (checkoutBlockers(cart.hasPhysical || cart.total > 0).length) return fail(checkoutClosed);
+  // Une bascule explicite de l’admin complète, sans remplacer, le kill switch de déploiement.
+  const { data: storeSettings, error: settingsError } = await supabaseAdmin()
+    .from("store_settings").select("checkout_enabled").eq("id", 1).maybeSingle();
+  if (settingsError || !storeSettings?.checkout_enabled) return fail(checkoutClosed);
   const parsed = parseCheckout(form, cart);
   if (!parsed.ok) return fail(parsed.message);
   if (!(await allow("checkout", 8, 600))) return fail("Trop de tentatives. Réessayez dans quelques minutes.");

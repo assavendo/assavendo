@@ -15,6 +15,7 @@ import Link from "next/link";
 import { currentCustomer } from "@/lib/customer";
 import { toggleFavorite } from "@/app/actions/account";
 import { publicImageUrl } from "@/lib/images";
+import { safeExternalHttpsUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
 const LEGACY_SLUG_REDIRECTS: Record<string, string> = {
@@ -41,6 +42,7 @@ export default async function ProductPage({
   const cat = cats.find((c) => c.id === p.category_id) ?? null; const crumbs = breadcrumb(cats, cat); const brand = brands.find((b) => b.id === p.brand_id);
   const { cents, from } = priceFrom(p, variants);
   const closed = checkoutBlockers(p.kind === "physical" || cents > 0).length > 0;
+  const demoUrl = safeExternalHttpsUrl(p.demo_url);
   const available = isAvailable(p, variants);
   const cust = await currentCustomer();
   const isFav = cust ? Boolean((await cust.sb.from("favorites").select("product_id").eq("user_id", cust.user.id).eq("product_id", p.id).maybeSingle()).data) : false;
@@ -72,7 +74,7 @@ export default async function ProductPage({
           {closed ? <p className="notice" role="status">{checkoutClosed} <Link href="/contact">Nous écrire</Link></p>
             : <AddToCart p={p} variants={variants} slug={p.slug} notice={sp.panier} />}
           <form action={toggleFavorite} style={{ marginTop: ".6rem" }}><input type="hidden" name="productId" value={p.id} /><input type="hidden" name="back" value={`/boutique/${p.slug}`} /><button className="btn btn-ghost btn-sm" type="submit" aria-pressed={isFav}>{isFav ? "♥ Dans mes favoris" : "♡ Ajouter aux favoris"}</button></form>
-          {p.demo_url ? <p style={{ marginTop: "1rem" }}><a className="btn btn-ghost" href={p.demo_url} target="_blank" rel="noopener noreferrer">Essayer la démonstration</a></p> : null}
+          {demoUrl ? <p style={{ marginTop: "1rem" }}><a className="btn btn-ghost" href={demoUrl} target="_blank" rel="noopener noreferrer">Essayer la démonstration</a></p> : null}
           <ActionsBar productId={p.id} slug={p.slug} title={p.title} likes={stats.likes} shares={stats.shares} liked={liked} />
         </div>
       </div>

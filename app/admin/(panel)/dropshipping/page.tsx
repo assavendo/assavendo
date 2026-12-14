@@ -19,6 +19,7 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
     productsResult,
     variantsResult,
     providersResult,
+    settingsResult,
   ] = await Promise.all([
     db.from("dropship_imports")
       .select("id,supplier_url,product_query,operator_prompt,status,images,extracted,error,product_id,created_at,updated_at,archived_at,decided_at")
@@ -53,9 +54,13 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
       .select("provider_key,name,integration_mode,adapter_key,verification_status,official_url,docs_url,capabilities,config_schema,notes")
       .eq("enabled", true)
       .order("name"),
+    db.from("store_settings")
+      .select("default_supplier_margin_bps,default_supplier_markup_cents")
+      .eq("id", 1)
+      .maybeSingle(),
   ]);
 
-  const panelError = connectionsResult.error || shippingServicesResult.error || mappingsResult.error || supplierOrdersResult.error || productsResult.error || variantsResult.error || providersResult.error;
+  const panelError = connectionsResult.error || shippingServicesResult.error || mappingsResult.error || supplierOrdersResult.error || productsResult.error || variantsResult.error || providersResult.error || settingsResult.error;
   return <div>
     {sp.ok ? <p className="alert alert-ok" role="status">{sp.ok}</p> : null}
     {sp.erreur ? <p className="alert alert-err" role="alert">{sp.erreur}</p> : null}
@@ -69,6 +74,8 @@ export default async function Dropshipping({ searchParams }: { searchParams: Pro
       products={(productsResult.data ?? []) as never}
       variants={(variantsResult.data ?? []) as never}
       providers={(providersResult.data ?? []) as never}
+      defaultMarginPercent={(settingsResult.data?.default_supplier_margin_bps ?? 3000) / 100}
+      defaultMarkupEur={(settingsResult.data?.default_supplier_markup_cents ?? 0) / 100}
     />
     <SupplierImportForm imports={(importsResult.data ?? []) as never} connections={(connectionsResult.data ?? []) as never} />
   </div>;

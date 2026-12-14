@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 const items = [
   ["/admin", "Tableau de bord"],
+  ["/admin/parametres", "Réglages du site"],
   ["/admin/problemes", "Problèmes"],
   ["/admin/produits", "Produits"],
   ["/admin/collections", "Collections"],

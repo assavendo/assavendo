@@ -15,6 +15,7 @@ import { sendCartOrderEmail } from "@/lib/orders";
 import { esc, sendEmail } from "@/lib/email";
 import { siteUrl } from "@/lib/env";
 import { parseWholesaleTierInput } from "@/lib/wholesale";
+import { safeExternalHttpsUrl } from "@/lib/urls";
 
 export type AdminState = { error?: string; ok?: string; values?: Record<string, string> };
 const adminNext = (value: FormDataEntryValue | null) => {
@@ -127,7 +128,7 @@ const productSchema = z.object({
   id: z.string().uuid().optional().or(z.literal("")), title: z.string().trim().min(2, "Le nom du produit est obligatoire.").max(180, "Le nom du produit est trop long (180 caractères maximum)."), slug: text(80).optional(),
   summary: z.string().trim().min(12, "Le résumé doit faire au moins 12 caractères.").max(500), description: text(8000),
   kind: z.enum(["digital", "service", "physical"]), price: z.string().trim().regex(/^\d+(?:[.,]\d{1,2})?$/, "Saisissez le prix en euros (0 pour gratuit).").transform((s) => Number(s.replace(",", "."))).pipe(z.number().max(100000)), status: z.enum(["draft", "published", "archived"]),
-  demo_url: z.string().url().optional().or(z.literal("")), deliverable_path: text(300).optional(), deliverable_name: text(200).optional(),
+  demo_url: z.string().url().refine((url) => safeExternalHttpsUrl(url) !== null, "Le lien de démonstration doit être une URL HTTPS publique.").optional().or(z.literal("")), deliverable_path: text(300).optional(), deliverable_name: text(200).optional(),
 });
 const optInt = (form: FormData, k: string, max = 1_000_000): number | null | "invalid" => {
   const raw = String(form.get(k) ?? "").trim(); if (!raw) return null;
@@ -512,7 +513,7 @@ export async function updateFulfilment(form: FormData) {
   const { sb } = await requireAdmin();
   const parsed = z.object({
     id: z.string().uuid(), fulfilment: z.enum(["to_prepare", "preparing", "shipped", "delivered"]),
-    tracking_number: z.string().trim().max(80).optional(), tracking_url: z.string().trim().url().startsWith("https://").optional().or(z.literal("")),
+    tracking_number: z.string().trim().max(80).optional(), tracking_url: z.string().trim().url().refine((url) => safeExternalHttpsUrl(url) !== null, "Le lien doit être une URL HTTPS publique.").optional().or(z.literal("")),
   }).safeParse(Object.fromEntries(form));
   if (!parsed.success) throw new Error("Suivi invalide : le lien de suivi doit commencer par https://.");
   const d = parsed.data;

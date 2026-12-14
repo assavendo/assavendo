@@ -10,6 +10,7 @@ import { memoryHit } from "../lib/memory-limit.ts";
 import { formValues } from "../lib/form.ts";
 import { hashIp } from "../lib/privacy.ts";
 import { resolveSiteUrl } from "../lib/env.ts";
+import { safeExternalHttpsUrl } from "../lib/urls.ts";
 
 test("toutes les fiches publiées sont complètes et valides", () => {
   for (const p of problems) assert.deepEqual(validatePublishable({ ...p, tool_key: p.tool_key ?? null, tool_intro: p.tool_intro ?? "" }), [], p.slug);
@@ -31,10 +32,16 @@ test("badge d'outil : seulement si la clé correspond à un outil réel", () => 
   for (const k of toolKeys) { assert.ok(isToolKey(k)); assert.ok(toolLimits[k].length > 20, k); }
   for (const p of problems) assert.equal(p.format === "tool", isToolKey(p.tool_key), p.slug);
 });
+test("liens sortants : HTTPS uniquement, sans identifiants ni hôtes internes", () => {
+  assert.equal(safeExternalHttpsUrl("https://tracking.example.com/parcel/123"), "https://tracking.example.com/parcel/123");
+  for (const url of ["javascript:alert(1)", "data:text/html,hi", "http://tracking.example.com", "https://user:pass@tracking.example.com", "https://127.0.0.1/", "https://[::1]/", "https://printer.local/", "https://tracking.example.com:8443/"]) {
+    assert.equal(safeExternalHttpsUrl(url), null, url);
+  }
+});
 test("images : seuls les hôtes configurés dans next/image sont acceptés", () => {
   assert.equal(isAllowedImageUrl("https://images.unsplash.com/photo-1"), true);
   assert.equal(isAllowedImageUrl("https://abc.supabase.co/storage/v1/object/public/media/x.jpg"), true);
-  for (const u of ["http://images.unsplash.com/x", "https://evil.example/x.jpg", "https://unsplash.com.evil.io/x", "javascript:alert(1)", "n'importe quoi"]) assert.equal(isAllowedImageUrl(u), false, u);
+  for (const u of ["http://images.unsplash.com/x", "https://images.unsplash.com:8443/x", "https://evil.example/x.jpg", "https://unsplash.com.evil.io/x", "javascript:alert(1)", "n'importe quoi"]) assert.equal(isAllowedImageUrl(u), false, u);
 });
 test("limiteur mémoire : plafond et fenêtre", () => {
   const t = 1_000_000;

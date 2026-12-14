@@ -16,7 +16,7 @@ export function isAllowedImageUrl(u: string): boolean {
   try {
     const x = new URL(u);
     const host = x.hostname.toLowerCase();
-    if (x.protocol !== "https:" || x.username || x.password) return false;
+    if (x.protocol !== "https:" || x.username || x.password || (x.port !== "" && x.port !== "443")) return false;
     if (!host || !hostnameAllowed(host)) return false;
     if (host === "localhost" || host.endsWith(".local") || host === "metadata.google.internal") return false;
     if (/^(127\.|10\.|192\.168\.|169\.254\.|::1$)/.test(host)) return false;

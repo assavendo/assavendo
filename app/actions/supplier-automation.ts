@@ -333,7 +333,7 @@ export async function saveSupplierMapping(form: FormData) {
   if (!destinationCountries.length) {
     const { data: markets, error: marketError } = await db.from("markets")
       .select("code")
-      .eq("sell_enabled", true)
+      .eq("physical_sell_enabled", true)
       .eq("ship_enabled", true)
       .in("tax_status", ["approved", "legacy"])
       .in("shipping_status", ["approved", "legacy"])
@@ -386,7 +386,7 @@ export async function saveSupplierShippingService(form: FormData) {
   if (enabled && !termsConfirmed) throw new Error("Confirmez les conditions du transporteur avant d’activer ce service.");
   if (enabled) {
     const { data: marketRows, error: marketError } = await supabaseAdmin().from("markets")
-      .select("code,name,sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status");
+      .select("code,name,sell_enabled,digital_sell_enabled,physical_sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status");
     if (marketError) throw new Error("Impossible de vérifier les marchés autorisés.");
     const approved = new Set(shippingMarkets(marketRows ?? []).map((m) => m.code));
     const rejected = destinationCountries.filter((country) => !approved.has(country));

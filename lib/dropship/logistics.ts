@@ -1,17 +1,27 @@
 import type { CartDetail } from "@/lib/cart";
-import { shippingMarkets } from "@/lib/checkout";
+import { digitalMarkets, shippingMarkets } from "@/lib/checkout";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { getRatesToEur, toEurCents } from "@/lib/dropship/fx";
 import { quoteSupplierShipping } from "@/lib/dropship/connector";
 import type { AdapterShippingOption } from "@/lib/dropship/adapters/types";
 import { quoteConfiguredTariff } from "@/lib/dropship/tariffs";
 
-export async function getShippingMarkets() {
+async function readMarketRows() {
   const { data, error } = await supabaseAdmin().from("markets")
-    .select("code,name,sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status")
+    .select("code,name,sell_enabled,digital_sell_enabled,physical_sell_enabled,ship_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status")
     .order("name");
   if (error) throw new Error("Lecture des marchés indisponible.");
-  return shippingMarkets(data ?? []);
+  return data ?? [];
+}
+
+export async function getShippingMarkets() {
+  return shippingMarkets(await readMarketRows());
+}
+
+/** Destinations for digital-only orders: no delivery-service requirement, but all
+ * tax, compliance, price, payment and explicit sales-readiness checks still apply. */
+export async function getDigitalMarkets() {
+  return digitalMarkets(await readMarketRows());
 }
 
 export class DeliveryError extends Error {}

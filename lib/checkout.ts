@@ -65,12 +65,22 @@ export function parseCheckout(form: FormData, cart: { hasPhysical: boolean; hasP
 
 export type ShippingMarket = { code: string; name: string };
 type MarketRow = ShippingMarket & {
-  sell_enabled: boolean; ship_enabled: boolean; tax_status: string; shipping_status: string;
-  compliance_status: string; pricing_status: string; payment_status: string;
+  sell_enabled: boolean; digital_sell_enabled: boolean; physical_sell_enabled: boolean; ship_enabled: boolean;
+  tax_status: string; shipping_status: string; compliance_status: string; pricing_status: string; payment_status: string;
 };
+const ready = (status: string) => status === "approved" || status === "legacy";
+
+/** Physical orders need a verified sale market AND a verified shipping route. */
 export function shippingMarkets(rows: MarketRow[]): ShippingMarket[] {
-  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code) && m.sell_enabled && m.ship_enabled
-    && [m.tax_status, m.shipping_status, m.compliance_status, m.pricing_status, m.payment_status].every((s) => s === "approved" || s === "legacy"))
+  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code) && m.physical_sell_enabled && m.ship_enabled
+    && [m.tax_status, m.shipping_status, m.compliance_status, m.pricing_status, m.payment_status].every(ready))
+    .map(({ code, name }) => ({ code, name }));
+}
+
+/** Non-shipping orders still need tax, legal/compliance, price and payment readiness. */
+export function digitalMarkets(rows: MarketRow[]): ShippingMarket[] {
+  return rows.filter((m) => /^[A-Z]{2}$/.test(m.code) && m.digital_sell_enabled
+    && [m.tax_status, m.compliance_status, m.pricing_status, m.payment_status].every(ready))
     .map(({ code, name }) => ({ code, name }));
 }
 

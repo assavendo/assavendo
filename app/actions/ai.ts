@@ -29,7 +29,7 @@ async function createSupplierMappingsForDraft(
 
   const { data: markets, error: marketError } = await db.from("markets")
     .select("code")
-    .eq("sell_enabled", true)
+    .eq("physical_sell_enabled", true)
     .eq("ship_enabled", true)
     .in("tax_status", ["approved", "legacy"])
     .in("shipping_status", ["approved", "legacy"])

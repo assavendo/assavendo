@@ -11,7 +11,7 @@ import { verifyTurnstile } from "@/lib/turnstile";
 import { cancelPendingOrder, firstRow, sendCartOrderEmail } from "@/lib/orders";
 import { readCart, rememberCheckout, writeCart, loadCart } from "@/lib/cart";
 import { checkoutBlockers, checkoutClosed, parseCheckout, priceChanged } from "@/lib/checkout";
-import { DeliveryError, getShippingMarkets, revalidateCartShippingSelection } from "@/lib/dropship/logistics";
+import { DeliveryError, getDigitalMarkets, getShippingMarkets, revalidateCartShippingSelection } from "@/lib/dropship/logistics";
 import { formValues } from "@/lib/form";
 import type { FormState } from "./contact";
 
@@ -37,9 +37,9 @@ export async function startCartCheckout(_: FormState, form: FormData): Promise<F
 
   const { email, shipping, country, expectedTotal } = parsed;
   let markets;
-  try { markets = await getShippingMarkets(); }
+  try { markets = cart.hasPhysical ? await getShippingMarkets() : await getDigitalMarkets(); }
   catch { return fail("Les destinations de vente ne peuvent pas être vérifiées. Réessayez dans un instant."); }
-  if (!markets.some((market) => market.code === country)) return fail("Cette destination n’est pas actuellement ouverte à la vente.");
+  if (!markets.some((market) => market.code === country)) return fail("Cette destination n’est pas actuellement ouverte à la vente pour ce type de produit.");
   let shippingPayload: Record<string, unknown> | null = shipping ? null : { buyer_country: country };
   let supplierCents: number | null = null;
   let shippingQuote: Record<string, unknown> | null = null;

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { loadCart, readCart } from "@/lib/cart";
 import { checkoutBlockers, checkoutClosed, deliveryOptions, type DeliveryOption, type ShippingMarket } from "@/lib/checkout";
 import { CheckoutForm } from "@/components/CheckoutForm";
-import { getShippingMarkets, quoteCartShippingOptions } from "@/lib/dropship/logistics";
+import { getDigitalMarkets, getShippingMarkets, quoteCartShippingOptions } from "@/lib/dropship/logistics";
 
 export const metadata: Metadata = { title: "Commande", robots: { index: false }, alternates: { canonical: "/commande" } };
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function Commande({ searchParams }: { searchParams: Promise
   let marketCountry: ShippingMarket | null = null;
   if (!error) {
     try {
-      markets = await getShippingMarkets();
+      markets = cart.hasPhysical ? await getShippingMarkets() : await getDigitalMarkets();
       marketCountry = markets.find((m) => m.code === (sp.pays ?? "FR")) ?? markets[0] ?? null;
       if (!marketCountry) error = "Aucune destination n’est actuellement ouverte à la vente.";
       if (cart.hasPhysical && marketCountry) {

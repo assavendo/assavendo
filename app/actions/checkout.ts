@@ -31,8 +31,10 @@ export async function startCartCheckout(_: FormState, form: FormData): Promise<F
   if (checkoutBlockers(cart.hasPhysical || cart.total > 0).length) return fail(checkoutClosed);
   // Une bascule explicite de l’admin complète, sans remplacer, le kill switch de déploiement.
   const { data: storeSettings, error: settingsError } = await supabaseAdmin()
-    .from("store_settings").select("checkout_enabled").eq("id", 1).maybeSingle();
+    .from("store_settings").select("checkout_enabled,physical_sales_enabled").eq("id", 1).maybeSingle();
   if (settingsError || !storeSettings?.checkout_enabled) return fail(checkoutClosed);
+  // Recheck the physical kill switch against the database on every submit; cart/cache state is not authoritative.
+  if (cart.hasPhysical && !storeSettings.physical_sales_enabled) return fail("Les ventes physiques sont actuellement fermées. Retirez ces articles du panier puis réessayez.");
   const parsed = parseCheckout(form, cart);
   if (!parsed.ok) return fail(parsed.message);
   if (!(await allow("checkout", 8, 600))) return fail("Trop de tentatives. Réessayez dans quelques minutes.");

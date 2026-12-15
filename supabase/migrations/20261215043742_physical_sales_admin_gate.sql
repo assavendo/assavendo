@@ -43,16 +43,19 @@ begin
       join public.supplier_connections c on c.enabled
       join public.product_supplier_mappings p on p.supplier_connection_id = c.id
         and p.enabled and m.code = any(p.destination_countries)
+        and p.available and p.supplier_qty > 0
+        and p.supplier_cost_cents > 0 and p.last_synced_at >= now() - interval '24 hours'
       join public.products product on product.id = p.product_id
         and product.kind = 'physical' and product.status = 'published'
+        and (not product.track_stock or product.stock_qty > 0)
       join public.supplier_shipping_services s on s.supplier_connection_id = c.id
         and s.enabled and s.terms_confirmed and m.code = any(s.destination_countries)
       where m.physical_sell_enabled and m.ship_enabled
-        and m.tax_status in ('approved','legacy')
-        and m.shipping_status in ('approved','legacy')
-        and m.compliance_status in ('approved','legacy')
-        and m.pricing_status in ('approved','legacy')
-        and m.payment_status in ('approved','legacy')
+        and m.tax_status = 'approved'
+        and m.shipping_status = 'approved'
+        and m.compliance_status = 'approved'
+        and m.pricing_status = 'approved'
+        and m.payment_status = 'approved'
     ) then
       raise exception 'physical_route_missing' using errcode = '23514';
     end if;

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { physicalSalesEnabled } from "@/lib/product-rules";
 import { ProductCard } from "./ProductCard";
 import { applyFilters, buildDocs, facet, filtersToParams, type Filters, type SortKey } from "@/lib/search";
 import { breadcrumb, childrenOf, countByCategory, families_, type Catalog } from "@/lib/catalog";
@@ -57,7 +56,7 @@ export function CatalogView({ catalog, filters, basePath, category, page = 1, pr
               <label className="f-label" htmlFor="f-tri">Trier par</label>
               <select id="f-tri" name="tri" defaultValue={filters.sort}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
               <fieldset><legend className="f-label">Type</legend>
-                {KINDS.filter(([v]) => v !== "physical" || physicalSalesEnabled).map(([v, l]) => <label key={v} className="f-check"><input type="radio" name="type" value={v} defaultChecked={filters.kind === v} /> {l}</label>)}
+                {KINDS.filter(([v]) => v !== "physical" || catalog.physicalSalesEnabled).map(([v, l]) => <label key={v} className="f-check"><input type="radio" name="type" value={v} defaultChecked={filters.kind === v} /> {l}</label>)}
               </fieldset>
               <fieldset><legend className="f-label">Prix (€)</legend>
                 <div className="f-row"><label className="sr-only" htmlFor="f-min">Prix minimum</label><input id="f-min" name="min" inputMode="decimal" placeholder="Min" defaultValue={filters.min ?? ""} /><label className="sr-only" htmlFor="f-max">Prix maximum</label><input id="f-max" name="max" inputMode="decimal" placeholder="Max" defaultValue={filters.max ?? ""} /></div>

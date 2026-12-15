@@ -3,7 +3,7 @@ import { requireAdmin } from "@/lib/admin";
 import { getCatalog } from "@/lib/catalog";
 import { checkoutBlockers } from "@/lib/checkout";
 import { getShippingMarkets } from "@/lib/dropship/logistics";
-import { physicalSalesEnabled } from "@/lib/product-rules";
+import { getPhysicalSalesEnabled } from "@/lib/store-settings";
 import { isAvailable } from "@/lib/search";
 
 export default async function Dashboard() {
@@ -12,6 +12,7 @@ export default async function Dashboard() {
     const { count, error } = await sb.from(table).select("*", { count: "exact", head: true }).eq("status", status);
     return error ? null : count;
   };
+  const physicalSalesEnabled = await getPhysicalSalesEnabled();
   const [pub, drafts, products, pendingC, pendingR, newMsg, paid, catalog, markets] = await Promise.all([
     count("problems", "published"), count("problems", "draft"), count("products", "published"),
     count("product_comments", "pending"), count("product_reviews", "pending"), count("contact_messages", "new"),
@@ -39,7 +40,7 @@ export default async function Dashboard() {
       <ul>
         <li>{catalog ? <><strong>{catalog.products.length}</strong> fiche(s) visible(s) en boutique sur {products ?? "—"} publiée(s).</> : "Catalogue indisponible."}
           {offers && !offers.length ? <> Aucune offre payante disponible. <Link href="/admin/produits">Vérifier les produits</Link></> : null}</li>
-        <li>{physicalSalesEnabled ? `Livraison : ${markets?.map((m) => m.name).join(", ") || "aucun marché validé accessible"}.` : <>Produits physiques masqués (<code>PHYSICAL_SALES_ENABLED</code>). Seuls les produits numériques et les services sont présentés.</>}</li>
+        <li>{physicalSalesEnabled ? `Ventes physiques activées · livraison : ${markets?.map((m) => m.name).join(", ") || "aucun marché validé accessible"}.` : <>Ventes physiques désactivées. Activez-les dans <Link href="/admin/parametres">Réglages du site</Link> après validation du transport et du checkout.</>}</li>
         {blockers.length ? <li>Réglages manquants ou invalides : <code>{blockers.join(", ")}</code>. Corrigez l’environnement du site puis redéployez.</li> : null}
         <li>Stripe Tax : {process.env.STRIPE_TAX_ENABLED === "true" ? "activé" : "désactivé"}. Vérifiez le régime fiscal et les <Link href="/conditions-de-vente">conditions de vente</Link>.</li>
       </ul>

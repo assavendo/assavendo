@@ -6,6 +6,7 @@ import { MobileCta } from "@/components/MobileCta";
 import { siteUrl } from "@/lib/env";
 import { isStorefrontKind } from "@/lib/product-rules";
 import { getCategories } from "@/lib/catalog";
+import { getPhysicalSalesEnabled } from "@/lib/store-settings";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -31,8 +32,9 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const families = (await getCategories())
-    .filter((c) => !c.parent_id && isStorefrontKind(c.kind))
+  const [categories, physicalSalesEnabled] = await Promise.all([getCategories(), getPhysicalSalesEnabled()]);
+  const families = categories
+    .filter((c) => !c.parent_id && isStorefrontKind(c.kind, physicalSalesEnabled))
     .sort((a, b) => a.sort - b.sort)
     .map((c) => ({ slug: c.slug, name: c.name }));
 

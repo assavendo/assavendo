@@ -4,6 +4,7 @@ import { MarketSettingsForm } from "@/components/admin/MarketSettingsForm";
 import { requireAdmin } from "@/lib/admin";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { siteUrl } from "@/lib/env";
+import { checkoutBlockers } from "@/lib/checkout";
 
 export const dynamic = "force-dynamic";
 const statusLabel: Record<string, string> = {
@@ -21,7 +22,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const db = supabaseAdmin();
   const [settingsResult, marketsResult, auditResult, servicesResult] = await Promise.all([
-    db.from("store_settings").select("id,checkout_enabled,default_currency,default_supplier_margin_bps,default_supplier_markup_cents,updated_at,updated_by").eq("id", 1).maybeSingle(),
+    db.from("store_settings").select("id,checkout_enabled,physical_sales_enabled,default_currency,default_supplier_margin_bps,default_supplier_markup_cents,updated_at,updated_by").eq("id", 1).maybeSingle(),
     db.from("markets").select("code,name,currency,language,sell_enabled,ship_enabled,digital_sell_enabled,physical_sell_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status,updated_at").order("name"),
     db.from("store_settings_audit").select("id,actor_id,action,resource_id,reason,created_at").order("created_at", { ascending: false }).limit(20),
     db.from("supplier_shipping_services").select("id", { count: "exact", head: true }).eq("enabled", true),
@@ -32,6 +33,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const digitalOn = markets.filter((m) => m.digital_sell_enabled && ready(m)).length;
   const physicalOn = markets.filter((m) => m.physical_sell_enabled && m.ship_enabled && ready(m) && (m.shipping_status === "approved" || m.shipping_status === "legacy")).length;
   const anyError = settingsResult.error || marketsResult.error || auditResult.error || servicesResult.error;
+  const physicalCheckoutBlockers = checkoutBlockers(true);
 
   return <div>
     <h1 style={{ fontSize: "1.9rem" }}>Réglages du site</h1>
@@ -49,7 +51,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <label className="field"><span>Marge par défaut des nouveaux mappings fournisseur (%)</span><input className="input" type="number" name="default_margin_percent" min="0" max="90" step="0.1" defaultValue={(settings.default_supplier_margin_bps / 100).toFixed(1)} required /></label>
         <label className="field"><span>Markup par défaut des nouveaux mappings (€)</span><input className="input" type="number" name="default_markup_eur" min="0" max="100000" step="0.01" defaultValue={(settings.default_supplier_markup_cents / 100).toFixed(2)} required /></label>
         <label className="field"><span>Commande en ligne (interrupteur administrateur)</span><span><input type="checkbox" name="checkout_enabled" defaultChecked={settings.checkout_enabled} /> Autoriser le checkout si les autres garde-fous sont également satisfaits</span></label>
-        <p className="muted small" style={{ gridColumn: "1 / -1" }}>Cette commande ne peut pas contourner la variable de déploiement COMMERCE_CHECKOUT_ENABLED, les marchés non validés, les contrôles de paiement, ni les exigences de livraison. La marge par défaut sert uniquement aux nouveaux mappings; les règles enregistrées restent inchangées.</p>
+        <label className="field"><span>Ventes physiques (affichage public et achat)</span><span><input type="checkbox" name="physical_sales_enabled" defaultChecked={settings.physical_sales_enabled} /> Afficher et vendre les produits physiques publiés</span></label>
+        <p className="notice" style={{ gridColumn: "1 / -1" }}>L’activation physique exige aussi le checkout administrateur, les prérequis paiement/sécurité et au moins une route complète : marché validé, produit physique publié, mapping fournisseur actif et service de transport confirmé. Le serveur refuse l’activation si l’un manque.{physicalCheckoutBlockers.length ? ` Prérequis checkout actuellement absents : ${physicalCheckoutBlockers.join(", ")}.` : ""}</p>
+        <p className="muted small" style={{ gridColumn: "1 / -1" }}>Le checkout reste aussi protégé par le kill switch de déploiement COMMERCE_CHECKOUT_ENABLED, les marchés autorisés et les règles de livraison. La marge par défaut ne s’applique qu’aux nouveaux mappings; les mappings déjà enregistrés restent inchangés.</p>
         <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison (obligatoire, conservée dans l’audit)</span><input className="input" name="reason" minLength={15} maxLength={500} required placeholder="Ex. mise à jour de la politique de marge, décision datée…" /></label>
         <button className="btn btn-primary" type="submit">Enregistrer les réglages</button>
       </form> : <p className="muted">Les réglages globaux n’ont pas encore été provisionnés par la migration.</p>}
@@ -111,7 +115,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <li><Link href="/admin/commandes">Commandes, paiements et remboursements</Link>.</li>
       </ul>
       <p className="muted small">Secrets Stripe, Supabase, Resend, Turnstile et chiffrement : variables Vercel uniquement, jamais enregistrées dans les réglages du site. Domaine canonique actuellement configuré : <code>{siteUrl}</code>. <code>assavendo.sho</code> n’est pas encore prêt : DNS/Vercel doivent être valides avant de modifier le domaine canonique, les redirections ou les URLs OAuth. DNS et certificats se gèrent chez le registrar et dans Vercel; cette page n’expose pas de clé d’API.</p>
-      <p className="muted small">Paramètres de déploiement (lecture seule ici) — ventes physiques : {process.env.PHYSICAL_SALES_ENABLED === "true" ? "activées par environnement" : "fermées"} · Stripe Tax : {process.env.STRIPE_TAX_ENABLED === "true" ? "activé par environnement" : "désactivé"} · kill switch checkout : {process.env.COMMERCE_CHECKOUT_ENABLED === "true" ? "activé par environnement" : "désactivé"}. Modifiez ces interrupteurs dans Vercel, puis vérifiez les marchés et les paiements; ils ne sont jamais contournés par le dashboard.</p>
+      <p className="muted small">Paramètres de déploiement (lecture seule ici) — Stripe Tax : {process.env.STRIPE_TAX_ENABLED === "true" ? "activé par environnement" : "désactivé"} · kill switch global du checkout : {process.env.COMMERCE_CHECKOUT_ENABLED === "true" ? "activé par environnement" : "désactivé"}. Les ventes physiques se règlent dans le panneau Commerce ci-dessus, mais ne peuvent pas contourner ces protections.</p>
     </section>
 
     <section className="panel" aria-labelledby="audit-title" style={{ marginTop: "1rem" }}>

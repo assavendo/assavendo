@@ -5,6 +5,7 @@ import { isStorefrontKind } from "./product-rules";
 import { isSupabaseConfigured } from "./env";
 import { supabasePublic } from "./supabase/server";
 import { DataUnavailable, getPublishedProducts } from "./data";
+import { getPhysicalSalesEnabled } from "./store-settings";
 import type { Brand, Category, Product, Variant } from "./types";
 
 /** Catégories « de secours » issues de la taxonomie versionnée : utilisées tant que la migration catalogue n'est pas appliquée. */
@@ -42,12 +43,14 @@ export const getVariants = unstable_cache(async (): Promise<Variant[]> => {
   return (data ?? []) as Variant[];
 }, ["variants"], { revalidate: 60, tags: ["products"] });
 
-export type Catalog = { products: Product[]; categories: Category[]; brands: Brand[]; variants: Variant[] };
+export type Catalog = { products: Product[]; categories: Category[]; brands: Brand[]; variants: Variant[]; physicalSalesEnabled: boolean };
 export async function getCatalog(): Promise<Catalog> {
-  const [products, allCategories, brands, variants] = await Promise.all([getPublishedProducts(), getCategories(), getBrands(), getVariants()]);
-  const categories = allCategories.filter((c) => isStorefrontKind(c.kind));
+  const [products, allCategories, brands, variants, physicalSalesEnabled] = await Promise.all([
+    getPublishedProducts(), getCategories(), getBrands(), getVariants(), getPhysicalSalesEnabled(),
+  ]);
+  const categories = allCategories.filter((c) => isStorefrontKind(c.kind, physicalSalesEnabled));
   const productIds = new Set(products.map((p) => p.id));
-  return { products, categories, brands, variants: variants.filter((v) => productIds.has(v.product_id)) };
+  return { products, categories, brands, variants: variants.filter((v) => productIds.has(v.product_id)), physicalSalesEnabled };
 }
 
 export const families_ = (cats: Category[]) => cats.filter((c) => !c.parent_id).sort((a, b) => a.sort - b.sort);

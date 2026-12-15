@@ -1,9 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
+import { checkoutBlockers } from "@/lib/checkout";
 
 const back = (kind: "ok" | "erreur", message: string): never => {
   redirect(`/admin/parametres?${kind}=${encodeURIComponent(message)}`);
@@ -35,7 +36,8 @@ function safeError(message: string): string {
   if (message.includes("admin_mfa_required")) return "Confirmez votre second facteur (MFA) avant de modifier un réglage sensible.";
   if (message.includes("digital_readiness_incomplete")) return "Vente numérique refusée : validez d’abord fiscalité, conformité, prix et paiement.";
   if (message.includes("physical_readiness_incomplete")) return "Vente physique refusée : validez d’abord fiscalité, transport, conformité, prix et paiement.";
-  if (message.includes("physical_route_missing")) return "Aucune route physique complète n’est active pour ce pays : fournisseur, mapping et service de transport sont requis.";
+  if (message.includes("physical_checkout_disabled")) return "Activez aussi le checkout administrateur avant les ventes physiques.";
+  if (message.includes("physical_route_missing")) return "Ventes physiques non activées : aucun marché n’a encore de route complète avec produit publié, mapping fournisseur et transporteur confirmé.";
   if (message.includes("market_in_use")) return "Ce marché est lié à des commandes, des mappings ou des services. Désactivez ou réaffectez ces éléments avant de le supprimer.";
   if (message.includes("market_exists")) return "Ce code marché existe déjà.";
   if (message.includes("market_not_found")) return "Marché introuvable.";
@@ -45,6 +47,10 @@ function safeError(message: string): string {
 }
 
 function refreshSettings() {
+  revalidateTag("store-settings");
+  revalidateTag("products");
+  revalidateTag("categories");
+  revalidatePath("/", "layout");
   revalidatePath("/admin/parametres");
   revalidatePath("/admin/dropshipping");
   revalidatePath("/commande");
@@ -55,12 +61,14 @@ export async function saveStoreSettings(form: FormData) {
   const { sb } = await requireSettingsAdmin();
   const parsed = z.object({
     checkout_enabled: z.string().optional(),
+    physical_sales_enabled: z.string().optional(),
     currency: z.literal("EUR"),
     default_margin_percent: z.coerce.number().min(0).max(90),
     default_markup_eur: z.coerce.number().min(0).max(100_000),
     reason,
   }).safeParse({
     checkout_enabled: form.get("checkout_enabled") === "on" ? "on" : "",
+    physical_sales_enabled: form.get("physical_sales_enabled") === "on" ? "on" : "",
     currency: String(form.get("currency") ?? ""),
     default_margin_percent: String(form.get("default_margin_percent") ?? ""),
     default_markup_eur: String(form.get("default_markup_eur") ?? ""),
@@ -68,8 +76,16 @@ export async function saveStoreSettings(form: FormData) {
   });
   if (!parsed.success) return back("erreur", parsed.error.issues[0]?.message ?? "Réglages invalides.");
 
+  const physicalSalesEnabled = parsed.data.physical_sales_enabled === "on";
+  if (physicalSalesEnabled) {
+    if (parsed.data.checkout_enabled !== "on") return back("erreur", "Cochez aussi « Autoriser le checkout » pour activer les ventes physiques.");
+    const blockers = checkoutBlockers(true);
+    if (blockers.length) return back("erreur", "Ventes non activées : prérequis checkout à résoudre : " + blockers.join(", ") + ".");
+  }
+
   const { error } = await sb.rpc("admin_save_store_settings", {
     p_checkout_enabled: parsed.data.checkout_enabled === "on",
+    p_physical_sales_enabled: physicalSalesEnabled,
     p_default_currency: parsed.data.currency,
     p_default_supplier_margin_bps: Math.round(parsed.data.default_margin_percent * 100),
     p_default_supplier_markup_cents: Math.round(parsed.data.default_markup_eur * 100),

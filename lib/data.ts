@@ -4,7 +4,8 @@ import { problems as seedProblems } from "@/content/problems";
 import { allowLocalContent, isSupabaseConfigured } from "./env";
 import { supabaseAdmin, supabasePublic } from "./supabase/server";
 import type { Domain, Problem, Product } from "./types";
-import { isStorefrontProduct, physicalSalesEnabled } from "./product-rules";
+import { isStorefrontProduct } from "./product-rules";
+import { getPhysicalSalesEnabled } from "./store-settings";
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -65,17 +66,29 @@ export async function searchProblems(f: Filters): Promise<Problem[]> {
 export async function getProblem(slug: string) { return (await getPublishedProblems()).find((p) => p.slug === slug) ?? null; }
 
 /** Même périmètre pour le catalogue et les lectures fraîches du panier. */
-export async function fetchStoreProducts(ids?: string[]): Promise<Product[]> {
+async function fetchStoreProductsForMode(ids: string[] | undefined, physicalEnabled: boolean): Promise<Product[]> {
   if (!isSupabaseConfigured || ids?.length === 0) return [];
   let query = supabasePublic().from("products").select("*,categories(kind,sellable)").eq("status", "published");
   if (ids) query = query.in("id", ids);
   const { data, error } = await query.order("published_at", { ascending: false });
   if (error) throw new DataUnavailable("produits", error);
-  return (data ?? []).filter((p) => isStorefrontProduct(p, p.categories));
+  return (data ?? []).filter((p) => isStorefrontProduct(p, p.categories, physicalEnabled));
 }
 
-export const getPublishedProducts = unstable_cache(() => fetchStoreProducts(),
-  ["products", physicalSalesEnabled ? "all" : "online"], { revalidate: 60, tags: ["products", "categories"] });
+export async function fetchStoreProducts(ids?: string[]): Promise<Product[]> {
+  const physicalEnabled = await getPhysicalSalesEnabled();
+  return fetchStoreProductsForMode(ids, physicalEnabled);
+}
+
+export async function getPublishedProducts(): Promise<Product[]> {
+  const physicalEnabled = await getPhysicalSalesEnabled();
+  const cached = unstable_cache(
+    () => fetchStoreProductsForMode(undefined, physicalEnabled),
+    ["products", physicalEnabled ? "with-physical" : "without-physical"],
+    { revalidate: 60, tags: ["products", "categories", "store-settings"] },
+  );
+  return cached();
+}
 
 export type ProductStats = { likes: number; shares: number; rating: number; reviews: number; verifiedReviews: number; comments: { id: string; parent_id: string | null; author_name: string; body: string; is_owner_reply: boolean; created_at: string }[]; reviewList: { id: string; author_name: string; rating: number; body: string; verified_purchase: boolean; created_at: string }[] };
 export async function getProductStats(productId: string): Promise<ProductStats> {

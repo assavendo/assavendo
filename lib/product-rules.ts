@@ -2,9 +2,8 @@ import { isAllowedImageUrl } from "./images.ts";
 import { norm } from "./search.ts";
 import type { Category, Product } from "./types.ts";
 
-// L'ouverture du physique reste une décision du marchand, indépendante du statut SQL « publié ».
-export const physicalSalesEnabled = process.env.PHYSICAL_SALES_ENABLED === "true";
-export function isStorefrontKind(kind: Product["kind"], physical = physicalSalesEnabled): boolean {
+// L'ouverture des produits physiques est déterminée par le réglage de boutique audité, pas par le statut SQL « publié » seul.
+export function isStorefrontKind(kind: Product["kind"], physical = false): boolean {
   return kind === "digital" || kind === "service" || (kind === "physical" && physical);
 }
 
@@ -30,7 +29,7 @@ export function publicationIssue(p: Listing): string | null {
   return null;
 }
 
-export function isStorefrontProduct(p: Product, category: Pick<Category, "kind" | "sellable"> | null, physical = physicalSalesEnabled): boolean {
+export function isStorefrontProduct(p: Product, category: Pick<Category, "kind" | "sellable"> | null, physical = false): boolean {
   return p.status === "published" && p.currency === "eur" && isStorefrontKind(p.kind, physical)
     && !!category?.sellable && category.kind === p.kind && !publicationIssue(p)
     && (p.kind !== "physical" || (p.seller_type !== "marketplace" && p.delivery_min_days != null && p.delivery_max_days != null));

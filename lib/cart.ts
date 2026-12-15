@@ -1,30 +1,30 @@
 // Panier : stocké dans un cookie httpOnly (identifiants et quantités SEULEMENT). Les prix, le stock et la livraison sont
 // toujours recalculés côté serveur et en base au moment de la commande : le cookie ne peut rien imposer.
 import { cookies } from "next/headers";
-import { z } from "zod";
 import { DataUnavailable, fetchStoreProducts } from "./data";
 import { isSupabaseConfigured } from "./env";
 import { supabasePublic } from "./supabase/server";
 import type { Product, Variant } from "./types";
+import { cartQuantityLimit, MAX_QTY, normalizeCartLines, type CartLine } from "./cart-rules";
 import { wholesaleTierForQuantity, wholesaleUnitPrice } from "./wholesale";
 
-export type CartLine = { p: string; v?: string; q: number };
+export type { CartLine } from "./cart-rules";
+export { MAX_LINES, MAX_QTY } from "./cart-rules";
 const NAME = "av_cart", COUNT = "av_cart_n", CHECKOUT = "av_checkout";
-export const MAX_LINES = 20, MAX_QTY = 100;
-const lineSchema = z.object({ p: z.string().uuid(), v: z.string().uuid().optional(), q: z.number().int().min(1).max(MAX_QTY) });
 
 export async function readCart(): Promise<CartLine[]> {
   const raw = (await cookies()).get(NAME)?.value; if (!raw) return [];
-  try { const parsed = z.array(lineSchema).max(MAX_LINES).safeParse(JSON.parse(raw)); return parsed.success ? parsed.data : []; } catch { return []; }
+  try { return normalizeCartLines(JSON.parse(raw)); } catch { return []; }
 }
 /** À appeler uniquement depuis une action serveur ou un gestionnaire de route. */
 export async function writeCart(lines: CartLine[]): Promise<void> {
   const store = await cookies();
   store.delete(CHECKOUT); // Un retour Stripe précédent ne doit jamais vider un nouveau panier.
+  const normalized = normalizeCartLines(lines);
   const base = { sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30 };
-  if (!lines.length) { store.delete(NAME); store.set(COUNT, "0", { ...base, maxAge: 0 }); return; }
-  store.set(NAME, JSON.stringify(lines), { ...base, httpOnly: true });
-  store.set(COUNT, String(lines.reduce((s, l) => s + l.q, 0)), base);   // lisible par le menu : aucune donnée sensible
+  if (!normalized.length) { store.delete(NAME); store.delete(COUNT); return; }
+  store.set(NAME, JSON.stringify(normalized), { ...base, httpOnly: true });
+  store.set(COUNT, String(normalized.reduce((s, l) => s + l.q, 0)), base); // nombre d’unités seulement, sans donnée produit
 }
 
 export async function rememberCheckout(sessionId: string) {
@@ -80,8 +80,10 @@ export async function loadCart(lines: CartLine[]): Promise<CartDetail> {
     const unit = discountPercent ? wholesaleUnitPrice(baseUnit, discountPercent) : baseUnit;
     if (issue) blocked = true;
     const otherProductQty = (quantityByProduct.get(product.id) ?? line.q) - line.q;
-    const productQtyCap = Math.max(1, MAX_QTY - otherProductQty);
-    items.push({ line, product, variant, unit, baseUnit, discountPercent, total: unit * line.q, maxQty: product.kind === "physical" ? Math.min(productQtyCap, Number.isFinite(stock) ? Math.max(stock, 1) : MAX_QTY) : 1, issue });
+    const maxQty = product.kind === "physical"
+      ? cartQuantityLimit(otherProductQty, product.track_stock === true, variant?.stock_qty ?? product.stock_qty)
+      : 1;
+    items.push({ line, product, variant, unit, baseUnit, discountPercent, total: unit * line.q, maxQty, issue });
     subtotal += unit * line.q;
     if (product.kind === "physical") { hasPhysical = true; if (product.seller_type === "supplier") shippingDynamic = true; else if (!shipped.has(product.id)) { shipped.add(product.id); shipping += product.shipping_cents ?? 0; } }
     else if (product.kind === "digital" && unit > 0) hasPaidDigital = true;

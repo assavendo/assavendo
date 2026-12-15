@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { cartQuantityLimit } from "@/lib/cart-rules";
 import { MAX_LINES, MAX_QTY, isCurrentCheckout, readCart, writeCart, type CartLine } from "@/lib/cart";
 import { fetchStoreProducts } from "@/lib/data";
 import { checkoutReceipt } from "@/lib/orders";
@@ -70,19 +71,51 @@ export async function addToCart(form: FormData) {
   redirect(form.get("now") === "1" ? "/commande" : "/panier?ajoute=1");
 }
 
-export async function setCartQty(form: FormData) {
-  const parsed = ids.safeParse({ p: form.get("p"), v: form.get("v") ?? "", q: form.get("q") ?? 1 });
-  if (!parsed.success) return;
-  const cart = await readCart(); const target: CartLine = { p: parsed.data.p, ...(parsed.data.v ? { v: parsed.data.v } : {}), q: parsed.data.q };
-  await writeCart(cart.map((l) => (same(l, target) ? { ...l, q: target.q } : l)));
+export async function changeCartQty(form: FormData) {
+  const parsed = z.object({ ...ids.pick({ p: true, v: true }).shape, delta: z.enum(["-1", "1"]) }).safeParse({
+    p: form.get("p"), v: form.get("v") ?? "", delta: form.get("delta"),
+  });
+  if (!parsed.success) return { ok: false, message: "Impossible de modifier cette quantité." };
+  const cart = await readCart();
+  const target: CartLine = { p: parsed.data.p, ...(parsed.data.v ? { v: parsed.data.v } : {}), q: 1 };
+  const index = cart.findIndex((line) => same(line, target));
+  if (index < 0) return { ok: false, message: "Cet article n’est plus dans le panier." };
+  const delta = Number(parsed.data.delta) as -1 | 1;
+  if (delta < 0) {
+    if (cart[index].q <= 1) return { ok: false, message: "Utilisez « Retirer » pour enlever la dernière unité." };
+    cart[index] = { ...cart[index], q: cart[index].q - 1 };
+  } else {
+    const [product] = await fetchStoreProducts([parsed.data.p]);
+    if (!product || product.kind !== "physical") return { ok: false, message: "Ce produit n’est plus disponible à la vente." };
+    const { data: variants, error } = await supabasePublic().from("product_variants")
+      .select("id,stock_qty").eq("product_id", product.id).eq("active", true);
+    if (error) return { ok: false, message: "Le stock ne peut pas être vérifié pour le moment." };
+    const variant = parsed.data.v ? (variants ?? []).find((item) => item.id === parsed.data.v) : null;
+    if (parsed.data.v && !variant) return { ok: false, message: "Cette déclinaison n’est plus disponible. Retirez-la du panier." };
+    if (!parsed.data.v && variants?.length) return { ok: false, message: "Choisissez une déclinaison valide." };
+    const otherProductQuantity = cart.filter((line, lineIndex) => lineIndex !== index && line.p === product.id).reduce((sum, line) => sum + line.q, 0);
+    const limit = cartQuantityLimit(otherProductQuantity, product.track_stock === true, variant?.stock_qty ?? product.stock_qty);
+    if (cart[index].q >= limit) {
+      return { ok: false, message: limit === 0 ? "Cette déclinaison est épuisée." : `Maximum disponible : ${limit} unité${limit > 1 ? "s" : ""}.` };
+    }
+    cart[index] = { ...cart[index], q: cart[index].q + 1 };
+  }
+  await writeCart(cart);
   revalidatePath("/panier");
+  return { ok: true, message: "Quantité mise à jour." };
 }
 
-export async function removeFromCart(form: FormData) {
+export async function removeFromCart(form: FormData): Promise<void> {
   const parsed = ids.pick({ p: true, v: true }).safeParse({ p: form.get("p"), v: form.get("v") ?? "" });
   if (!parsed.success) return;
   const target: CartLine = { p: parsed.data.p, ...(parsed.data.v ? { v: parsed.data.v } : {}), q: 1 };
-  await writeCart((await readCart()).filter((l) => !same(l, target)));
+  const cart = await readCart();
+  await writeCart(cart.filter((line) => !same(line, target)));
+  revalidatePath("/panier");
+}
+
+export async function clearCart(): Promise<void> {
+  await writeCart([]);
   revalidatePath("/panier");
 }
 

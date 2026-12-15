@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { loadCart, readCart } from "@/lib/cart";
-import { removeFromCart, setCartQty } from "@/app/actions/cart";
+import { clearCart, removeFromCart } from "@/app/actions/cart";
+import CartQuantity from "@/components/CartQuantity";
 import { checkoutBlockers, checkoutClosed } from "@/lib/checkout";
 import { publicImageUrl } from "@/lib/images";
 import { eur } from "@/lib/types";
@@ -27,6 +28,11 @@ export default async function Panier({ searchParams }: { searchParams: Promise<{
         <div className="empty"><h2 style={{ fontSize: "1.4rem" }}>Votre panier est vide</h2><p>Parcourez le catalogue et ajoutez ce qui vous intéresse.</p><Link className="btn btn-primary" href="/boutique">Voir les produits</Link></div>
       ) : (
         <div className="cart-layout">
+          <div className="cart-list-wrap">
+          <div className="cart-tools">
+            <span className="muted small">{cart.items.length} article{cart.items.length > 1 ? "s" : ""}</span>
+            <form action={clearCart}><button className="btn btn-ghost btn-sm">Vider le panier</button></form>
+          </div>
           <ul className="cart-list" aria-label="Articles du panier">
             {cart.items.map(({ line, product, variant, unit, baseUnit, discountPercent, total, maxQty, issue }) => (
               <li key={line.p + (line.v ?? "")} className="cart-line">
@@ -38,12 +44,7 @@ export default async function Panier({ searchParams }: { searchParams: Promise<{
                   {issue ? <p className="alert alert-err" role="alert">{issue} Modifiez ou retirez cet article pour continuer.</p> : null}
                   <div className="cart-actions">
                     {product.kind === "physical" ? (
-                      <form action={setCartQty} className="qty-form">
-                        <input type="hidden" name="p" value={line.p} /><input type="hidden" name="v" value={line.v ?? ""} />
-                        <label htmlFor={`q-${line.p}${line.v ?? ""}`}>Quantité</label>
-                        <input id={`q-${line.p}${line.v ?? ""}`} className="input" type="number" name="q" min={1} max={maxQty} defaultValue={Math.min(line.q, maxQty)} inputMode="numeric" />
-                        <button className="btn btn-ghost btn-sm">Mettre à jour</button>
-                      </form>
+                      <CartQuantity productId={line.p} variantId={line.v} quantity={line.q} max={maxQty} label={product.title} />
                     ) : <span className="muted small">Quantité : 1</span>}
                     <form action={removeFromCart}><input type="hidden" name="p" value={line.p} /><input type="hidden" name="v" value={line.v ?? ""} /><button className="btn btn-ghost btn-sm">Retirer<span className="sr-only"> {product.title}</span></button></form>
                   </div>
@@ -52,6 +53,7 @@ export default async function Panier({ searchParams }: { searchParams: Promise<{
               </li>
             ))}
           </ul>
+          </div>
           <aside className="cart-sum" aria-labelledby="sum-t">
             <h2 id="sum-t" style={{ fontSize: "1.2rem" }}>Récapitulatif</h2>
             <dl>

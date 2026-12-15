@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createMarket, deleteMarket, saveMarketSettings, saveStoreSettings } from "@/app/actions/site-settings";
+import { MarketSettingsForm } from "@/components/admin/MarketSettingsForm";
 import { requireAdmin } from "@/lib/admin";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { siteUrl } from "@/lib/env";
@@ -77,7 +78,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <td>Numérique : {m.digital_sell_enabled ? "activé" : "fermé"}<br />Physique : {m.physical_sell_enabled ? "activé" : "fermé"}</td>
           <td>Fiscalité {statusLabel[m.tax_status]}<br />Transport {statusLabel[m.shipping_status]}<br />Conformité {statusLabel[m.compliance_status]}<br />Prix {statusLabel[m.pricing_status]}<br />Paiement {statusLabel[m.payment_status]}</td>
           <td><details><summary>Modifier {m.code}</summary>
-            <form action={saveMarketSettings} className="form-grid market-settings-form" style={{ marginTop: ".8rem" }}>
+            <MarketSettingsForm action={saveMarketSettings} className="form-grid market-settings-form" style={{ marginTop: ".8rem" }}>
               <input type="hidden" name="code" value={m.code} />
               <label className="field"><span><input type="checkbox" name="digital_sell_enabled" defaultChecked={m.digital_sell_enabled} /> Vendre le numérique</span></label>
               <label className="field"><span><input type="checkbox" name="physical_sell_enabled" defaultChecked={m.physical_sell_enabled} /> Vendre le physique</span></label>
@@ -87,8 +88,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               {statusSelect("pricing_status", m.pricing_status, "Prix")}
               {statusSelect("payment_status", m.payment_status, "Paiement")}
               <label className="field" style={{ gridColumn: "1 / -1" }}><span>Raison du changement (obligatoire)</span><input className="input" name="reason" required minLength={15} maxLength={500} /></label>
-              <button className="btn btn-primary" type="submit">Enregistrer ce marché</button>
-            </form>
+            </MarketSettingsForm>
             <details style={{ marginTop: ".7rem" }}><summary>Supprimer ce marché (uniquement s’il est inutilisé)</summary>
               <form action={deleteMarket} className="form-grid" style={{ marginTop: ".6rem" }}>
                 <input type="hidden" name="code" value={m.code} />

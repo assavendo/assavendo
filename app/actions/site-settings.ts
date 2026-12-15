@@ -104,17 +104,22 @@ export async function saveMarketSettings(form: FormData) {
   if (!parsed.success) return back("erreur", parsed.error.issues[0]?.message ?? "Paramètres du marché invalides.");
 
   const d = parsed.data;
-  const { error } = await sb.rpc("admin_update_market", {
-    p_code: d.code,
-    p_digital_sell_enabled: d.digital_sell_enabled === "on",
-    p_physical_sell_enabled: d.physical_sell_enabled === "on",
-    p_tax_status: d.tax_status,
-    p_shipping_status: d.shipping_status,
-    p_compliance_status: d.compliance_status,
-    p_pricing_status: d.pricing_status,
-    p_payment_status: d.payment_status,
-    p_reason: d.reason,
-  });
+  let error: { message: string } | null = null;
+  try {
+    ({ error } = await sb.rpc("admin_update_market", {
+      p_code: d.code,
+      p_digital_sell_enabled: d.digital_sell_enabled === "on",
+      p_physical_sell_enabled: d.physical_sell_enabled === "on",
+      p_tax_status: d.tax_status,
+      p_shipping_status: d.shipping_status,
+      p_compliance_status: d.compliance_status,
+      p_pricing_status: d.pricing_status,
+      p_payment_status: d.payment_status,
+      p_reason: d.reason,
+    }));
+  } catch {
+    return back("erreur", "Le serveur n’a pas pu joindre la base de données pour enregistrer ce marché. Réessayez.");
+  }
   if (error) return back("erreur", safeError(error.message));
   refreshSettings();
   return back("ok", `Marché ${d.code} enregistré et journalisé.`);

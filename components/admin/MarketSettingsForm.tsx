@@ -21,6 +21,15 @@ function SaveButton() {
   );
 }
 
+function SubmissionStatus() {
+  const { pending } = useFormStatus();
+  return (
+    <p className="muted small" role="status" aria-live="polite" style={{ gridColumn: "1 / -1", margin: 0, minHeight: "1.4em" }}>
+      {pending ? "Envoi de la modification en cours…" : ""}
+    </p>
+  );
+}
+
 export function MarketSettingsForm({ action, className, style, children }: Props) {
   const [feedback, setFeedback] = useState("");
 
@@ -36,19 +45,18 @@ export function MarketSettingsForm({ action, className, style, children }: Props
     }
   }
 
-  function announceSubmit(_event: FormEvent<HTMLFormElement>) {
-    setFeedback("Envoi de la modification en cours…");
+  function clearValidationFeedback(_event: FormEvent<HTMLFormElement>) {
+    setFeedback("");
   }
 
   return (
-    <form action={action} className={className} style={style} onInvalidCapture={explainInvalid} onSubmit={announceSubmit}>
+    <form action={action} className={className} style={style} onInvalidCapture={explainInvalid} onSubmit={clearValidationFeedback}>
       {children}
       <p className="muted small" style={{ gridColumn: "1 / -1", margin: 0 }}>
         Le motif est obligatoire (15 caractères minimum) et sera conservé dans le journal d’audit.
       </p>
-      <p className="muted small" role="status" aria-live="polite" style={{ gridColumn: "1 / -1", margin: 0, minHeight: "1.4em" }}>
-        {feedback}
-      </p>
+      {feedback ? <p className="muted small" role="alert" style={{ gridColumn: "1 / -1", margin: 0 }}>{feedback}</p> : null}
+      <SubmissionStatus />
       <SaveButton />
     </form>
   );

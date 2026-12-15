@@ -11,6 +11,25 @@ const back = (kind: "ok" | "erreur", message: string): never => {
 const reason = z.string().trim().min(15, "Expliquez la raison (15 caractères minimum). ").max(500);
 const code = z.string().trim().regex(/^[A-Z]{2}$/, "Code de marché à deux lettres requis.");
 const status = z.enum(["pending", "approved", "rejected", "legacy"]);
+const settingsPath = "/admin/parametres";
+
+async function requireSettingsAdmin() {
+  const admin = await requireAdmin(settingsPath);
+  if (!admin.mfaRequired) redirect("/admin/securite?erreur=mfa");
+  return admin;
+}
+
+async function redirectForMfa(sb: Awaited<ReturnType<typeof requireAdmin>>["sb"]): Promise<never> {
+  const { data: factors } = await sb.auth.mfa.listFactors();
+  const hasVerifiedTotp = (factors?.totp ?? []).some((factor) => factor.status === "verified");
+  if (hasVerifiedTotp) redirect(`/admin/mfa?next=${encodeURIComponent(settingsPath)}`);
+  redirect("/admin/securite?erreur=mfa");
+}
+
+async function settingsError(sb: Awaited<ReturnType<typeof requireAdmin>>["sb"], message: string): Promise<never> {
+  if (message.includes("admin_mfa_required")) return redirectForMfa(sb);
+  return back("erreur", safeError(message));
+}
 
 function safeError(message: string): string {
   if (message.includes("admin_mfa_required")) return "Confirmez votre second facteur (MFA) avant de modifier un réglage sensible.";
@@ -33,7 +52,7 @@ function refreshSettings() {
 }
 
 export async function saveStoreSettings(form: FormData) {
-  const { sb } = await requireAdmin("/admin/parametres");
+  const { sb } = await requireSettingsAdmin();
   const parsed = z.object({
     checkout_enabled: z.string().optional(),
     currency: z.literal("EUR"),
@@ -56,13 +75,13 @@ export async function saveStoreSettings(form: FormData) {
     p_default_supplier_markup_cents: Math.round(parsed.data.default_markup_eur * 100),
     p_reason: parsed.data.reason,
   });
-  if (error) return back("erreur", safeError(error.message));
+  if (error) return settingsError(sb, error.message);
   refreshSettings();
   return back("ok", "Réglages enregistrés et journalisés.");
 }
 
 export async function createMarket(form: FormData) {
-  const { sb } = await requireAdmin("/admin/parametres");
+  const { sb } = await requireSettingsAdmin();
   const parsed = z.object({
     code: code.transform((v) => v.toUpperCase()),
     name: z.string().trim().min(2).max(100),
@@ -73,13 +92,13 @@ export async function createMarket(form: FormData) {
   const { error } = await sb.rpc("admin_create_market", {
     p_code: parsed.data.code, p_name: parsed.data.name, p_language: parsed.data.language, p_reason: parsed.data.reason,
   });
-  if (error) return back("erreur", safeError(error.message));
+  if (error) return settingsError(sb, error.message);
   refreshSettings();
   return back("ok", `${parsed.data.name} ajouté, désactivé et en attente de validation.`);
 }
 
 export async function saveMarketSettings(form: FormData) {
-  const { sb } = await requireAdmin("/admin/parametres");
+  const { sb } = await requireSettingsAdmin();
   const parsed = z.object({
     code,
     digital_sell_enabled: z.string().optional(),
@@ -120,19 +139,19 @@ export async function saveMarketSettings(form: FormData) {
   } catch {
     return back("erreur", "Le serveur n’a pas pu joindre la base de données pour enregistrer ce marché. Réessayez.");
   }
-  if (error) return back("erreur", safeError(error.message));
+  if (error) return settingsError(sb, error.message);
   refreshSettings();
   return back("ok", `Marché ${d.code} enregistré et journalisé.`);
 }
 
 export async function deleteMarket(form: FormData) {
-  const { sb } = await requireAdmin("/admin/parametres");
+  const { sb } = await requireSettingsAdmin();
   const parsed = z.object({ code, confirm: z.literal("SUPPRIMER"), reason }).safeParse(Object.fromEntries(form));
   if (!parsed.success) return back("erreur", parsed.error.issues[0]?.message ?? "Confirmation de suppression invalide.");
   const { error } = await sb.rpc("admin_delete_market", {
     p_code: parsed.data.code, p_confirm: parsed.data.confirm, p_reason: parsed.data.reason,
   });
-  if (error) return back("erreur", safeError(error.message));
+  if (error) return settingsError(sb, error.message);
   refreshSettings();
   return back("ok", `Marché ${parsed.data.code} supprimé.`);
 }

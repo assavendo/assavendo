@@ -15,6 +15,7 @@ export default async function Securite({ searchParams }: { searchParams: Promise
     <div>
       <h1 style={{ fontSize: "1.8rem" }}>Sécurité administrateur</h1>
       {sp.erreur === "confirmation" ? <p className="alert alert-err" role="alert">Tapez exactement « DESACTIVER » pour confirmer.</p> : null}
+      {sp.erreur === "mfa" ? <p className="alert alert-err" role="alert">Activez et vérifiez le second facteur ici avant de confirmer les réglages sensibles.</p> : null}
       {sp.mfa === "off" ? <p className="alert alert-ok" role="status">Le second facteur a été désactivé. Réactivez-le avant la prochaine ouverture commerciale.</p> : null}
       {verified.length ? (
         <section className="panel">

@@ -17,7 +17,7 @@ const statusSelect = (name: string, current: string, label: string) => (
   </select></label>
 );
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ ok?: string; erreur?: string }> }) {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ ok?: string; erreur?: string; section?: string }> }) {
   const { mfaRequired } = await requireAdmin("/admin/parametres");
   const sp = await searchParams;
   const db = supabaseAdmin();
@@ -44,8 +44,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return <div>
     <h1 style={{ fontSize: "1.9rem" }}>Réglages du site</h1>
     <p className="muted" style={{ maxWidth: "75ch" }}>Centre de contrôle des paramètres métier. Chaque modification sensible exige une session administrateur avec MFA et une raison; les changements sont journalisés. Les secrets restent hors de cette interface.</p>
-    {sp.ok ? <p className="alert alert-ok" role="status">{sp.ok}</p> : null}
-    {sp.erreur ? <p className="alert alert-err" role="alert">{sp.erreur}</p> : null}
+    {sp.section !== "market" && sp.ok ? <p className="alert alert-ok" role="status">{sp.ok}</p> : null}
+    {sp.section !== "market" && sp.erreur ? <p className="alert alert-err" role="alert">{sp.erreur}</p> : null}
     {!mfaRequired ? <p className="alert alert-err" role="status">Pour modifier des réglages, configurez et vérifiez d’abord un facteur TOTP dans <Link href="/admin/securite">Sécurité administrateur</Link>, puis connectez-vous avec MFA.</p> : null}
     {anyError ? <p className="alert alert-err" role="alert">Certains réglages sont indisponibles. La page ne tente pas de les créer ni de modifier des valeurs par défaut.</p> : null}
 
@@ -81,6 +81,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <div><h2 id="market-title">Marchés par canal</h2><p className="muted small">{markets.length} destinations enregistrées · prérequis numériques validés : {digitalOn} · prérequis physiques validés : {physicalOn} · services de transport actifs : {servicesResult.count ?? "—"}</p></div>
         <Link className="btn btn-ghost btn-sm" href="/admin/dropshipping">Configurer fournisseurs et transport</Link>
       </div>
+      {sp.section === "market" && sp.ok ? <p className="alert alert-ok" role="status" aria-live="polite">{sp.ok}</p> : null}
+      {sp.section === "market" && sp.erreur ? <p className="alert alert-err" role="alert" aria-live="assertive">{sp.erreur}</p> : null}
       <p className="notice">Un interrupteur ne vaut pas validation. Le numérique exige fiscalité, conformité, prix et paiement. Le physique exige aussi l’expédition, un mapping fournisseur et un service de transport activé couvrant la destination.</p>
       <details className="panel" style={{ margin: "1rem 0" }}>
         <summary>Ajouter un marché (créé fermé et en attente)</summary>

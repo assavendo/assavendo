@@ -6,8 +6,10 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { checkoutBlockers } from "@/lib/checkout";
 
-const back = (kind: "ok" | "erreur", message: string): never => {
-  redirect(`/admin/parametres?${kind}=${encodeURIComponent(message)}`);
+const back = (kind: "ok" | "erreur", message: string, section?: "market"): never => {
+  const context = section ? `&section=${section}` : "";
+  const anchor = section === "market" ? "#market-title" : "";
+  redirect(`/admin/parametres?${kind}=${encodeURIComponent(message)}${context}${anchor}`);
 };
 const reason = z.string().trim().min(15, "Expliquez la raison (15 caractères minimum). ").max(500);
 const code = z.string().trim().regex(/^[A-Z]{2}$/, "Code de marché à deux lettres requis.");
@@ -27,9 +29,9 @@ async function redirectForMfa(sb: Awaited<ReturnType<typeof requireAdmin>>["sb"]
   redirect("/admin/securite?erreur=mfa");
 }
 
-async function settingsError(sb: Awaited<ReturnType<typeof requireAdmin>>["sb"], message: string): Promise<never> {
+async function settingsError(sb: Awaited<ReturnType<typeof requireAdmin>>["sb"], message: string, section?: "market"): Promise<never> {
   if (message.includes("admin_mfa_required")) return redirectForMfa(sb);
-  return back("erreur", safeError(message));
+  return back("erreur", safeError(message), section);
 }
 
 function safeError(message: string): string {
@@ -142,7 +144,7 @@ export async function saveMarketSettings(form: FormData) {
     payment_status: String(form.get("payment_status") ?? "pending"),
     reason: String(form.get("reason") ?? ""),
   });
-  if (!parsed.success) return back("erreur", parsed.error.issues[0]?.message ?? "Paramètres du marché invalides.");
+  if (!parsed.success) return back("erreur", parsed.error.issues[0]?.message ?? "Paramètres du marché invalides.", "market");
 
   const d = parsed.data;
   let error: { message: string } | null = null;
@@ -160,11 +162,11 @@ export async function saveMarketSettings(form: FormData) {
       p_reason: d.reason,
     }));
   } catch {
-    return back("erreur", "Le serveur n’a pas pu joindre la base de données pour enregistrer ce marché. Réessayez.");
+    return back("erreur", "Le serveur n’a pas pu joindre la base de données pour enregistrer ce marché. Réessayez.", "market");
   }
-  if (error) return settingsError(sb, error.message);
+  if (error) return settingsError(sb, error.message, "market");
   refreshSettings();
-  return back("ok", `Marché ${d.code} enregistré et journalisé.`);
+  return back("ok", `Marché ${d.code} enregistré et journalisé.`, "market");
 }
 
 export async function deleteMarket(form: FormData) {

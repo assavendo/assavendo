@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import { notFound, redirect } from "next/navigation";
 import { getProductStats, getPublishedProducts } from "@/lib/data";
 import { visitorId } from "@/lib/visitor";
@@ -8,6 +7,7 @@ import { eur } from "@/lib/types";
 import { siteUrl } from "@/lib/env";
 import { ActionsBar, Comments, ReviewForm, Reviews } from "@/components/ProductSocial";
 import { AddToCart } from "@/components/AddToCart";
+import { ProductGallery } from "@/components/ProductGallery";
 import { breadcrumb, getBrands, getCategories, getVariants, priceFrom } from "@/lib/catalog";
 import { checkoutBlockers, checkoutClosed } from "@/lib/checkout";
 import { isAvailable } from "@/lib/search";
@@ -59,10 +59,7 @@ export default async function ProductPage({
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
       <nav className="crumbs" aria-label="Fil d'Ariane"><ol><li><Link href="/">Accueil</Link></li><li><Link href="/boutique">Boutique</Link></li>{crumbs.map((c) => <li key={c.id}><Link href={`/categorie/${c.slug}`}>{c.name}</Link></li>)}<li><span aria-current="page">{p.title}</span></li></ol></nav>
       <div className="p-hero" style={{ alignItems: "start" }}>
-        <div className="gallery">
-          <div className="main">{p.images[0] ? <Image src={publicImageUrl(p.images[0].url, p.seller_type === "supplier")} alt={p.images[0].alt || p.title} fill sizes="(max-width: 900px) 100vw, 560px" priority unoptimized style={{ objectFit: "contain", objectPosition: "center" }} /> : <div className="cover-fallback" aria-hidden="true">{p.title}</div>}</div>
-          {p.images.length > 1 ? <div className="thumbs">{p.images.slice(1, 6).map((i) => <Image key={i.url} src={publicImageUrl(i.url, p.seller_type === "supplier")} alt={i.alt || p.title} width={76} height={43} unoptimized style={{ objectFit: "contain" }} />)}</div> : null}
-        </div>
+        <ProductGallery images={p.images} title={p.title} supplier={p.seller_type === "supplier"} />
         <div>
           <h1 style={{ fontSize: "clamp(1.9rem,3.6vw,2.8rem)" }}>{p.title}</h1>
           <p>{p.summary}</p>

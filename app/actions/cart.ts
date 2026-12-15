@@ -68,7 +68,7 @@ export async function addToCart(form: FormData) {
     }
   }
   await writeCart(cart);
-  redirect(form.get("now") === "1" ? "/commande" : "/panier?ajoute=1");
+  redirect(form.get("now") === "1" ? "/commande#top" : "/panier?ajoute=1#top");
 }
 
 export async function changeCartQty(form: FormData) {

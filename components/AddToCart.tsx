@@ -19,10 +19,10 @@ export function AddToCart({ p, variants, slug, notice }: { p: Product; variants:
       {variants.length ? (
         <fieldset className="panel variant-picker-panel">
           <legend><strong>Choisissez votre modèle</strong></legend>
-          <p className="muted small">Sélectionnez un modèle, puis ajustez la quantité avec les boutons. Les remises de gros sont calculées sur toutes les déclinaisons réunies.</p>
+          <p className="muted small">Sélectionnez un modèle, puis ajustez la quantité. Le total et le stock restant estimé se recalculent aussitôt ; le stock n’est réservé qu’à la commande. Les remises de gros sont calculées sur toutes les déclinaisons réunies.</p>
           <VariantPicker variants={variants} productPrice={p.price_cents} tracked={tracked} />
         </fieldset>
-      ) : p.kind === "physical" ? <QuantityStepper name="q" max={maxQty} /> : null}
+      ) : p.kind === "physical" ? <QuantityStepper name="q" max={maxQty} unitPrice={p.price_cents} tracked={tracked} stockQty={p.stock_qty} /> : null}
       {tiers.length ? <div className="notice" role="note"><strong>Prix de gros</strong><ul className="plain">{tiers.map((tier) => <li key={tier.min_qty}>{tier.min_qty} unités ou plus : −{tier.discount_percent} % sur ce produit</li>)}</ul><span className="small">La remise s&apos;applique automatiquement dans le panier, sur les déclinaisons réunies de ce produit.</span></div> : null}
       <div className="row">
         <button className="btn btn-primary btn-lg" type="submit">{p.price_cents === 0 ? "Recevoir gratuitement" : "Ajouter au panier"}</button>

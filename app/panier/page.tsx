@@ -15,7 +15,7 @@ export default async function Panier({ searchParams }: { searchParams: Promise<{
   const sp = await searchParams;
   const cart = await loadCart(await readCart());
   return (
-    <div className="section"><div className="wrap">
+    <div id="top" className="section"><div className="wrap">
       <h1 style={{ fontSize: "clamp(2rem,4vw,3rem)" }}>Votre panier</h1>
       {sp.ajoute ? <p className="alert alert-ok" role="status">Produit ajouté au panier.</p> : null}
       {cart.unavailable.map((line) => (

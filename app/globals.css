@@ -327,6 +327,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .variant-selection-summary strong { font-size: 1rem; }
 .variant-picker-hint { margin: 0; }
 .quantity-field { display: grid; gap: .3rem; width: fit-content; }
+.quantity-preview { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; padding-top: .35rem; }
+.quantity-preview > span { display: grid; gap: .1rem; }
+.quantity-preview strong { font-size: .95rem; }
 .quantity-label { font-size: .9rem; font-weight: 650; }
 .quantity-stepper { display: inline-flex; align-items: center; min-height: 48px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); }
 .quantity-stepper-button { display: grid; place-items: center; width: 48px; height: 48px; border: 0; background: var(--surface-2); color: var(--ink); font: 650 1.4rem/1 var(--body); cursor: pointer; }

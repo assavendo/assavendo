@@ -8,7 +8,7 @@ import { checkoutBlockers } from "@/lib/checkout";
 
 export const dynamic = "force-dynamic";
 const statusLabel: Record<string, string> = {
-  pending: "À vérifier", approved: "Validé", rejected: "Refusé", legacy: "Hérité (legacy)",
+  pending: "À vérifier", approved: "Validé explicitement", rejected: "Refusé", legacy: "Hérité — non vérifié",
 };
 const statuses = ["pending", "approved", "rejected", "legacy"];
 const statusSelect = (name: string, current: string, label: string) => (
@@ -25,15 +25,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     db.from("store_settings").select("id,checkout_enabled,physical_sales_enabled,default_currency,default_supplier_margin_bps,default_supplier_markup_cents,updated_at,updated_by").eq("id", 1).maybeSingle(),
     db.from("markets").select("code,name,currency,language,sell_enabled,ship_enabled,digital_sell_enabled,physical_sell_enabled,tax_status,shipping_status,compliance_status,pricing_status,payment_status,updated_at").order("name"),
     db.from("store_settings_audit").select("id,actor_id,action,resource_id,reason,created_at").order("created_at", { ascending: false }).limit(20),
-    db.from("supplier_shipping_services").select("id", { count: "exact", head: true }).eq("enabled", true),
+    db.from("supplier_shipping_services").select("id,supplier_connection_id,destination_countries,enabled,terms_confirmed").eq("enabled", true),
   ]);
   const settings = settingsResult.data;
   const markets = marketsResult.data ?? [];
-  const ready = (m: typeof markets[number]) => [m.tax_status, m.compliance_status, m.pricing_status, m.payment_status].every((s) => s === "approved" || s === "legacy");
-  const digitalOn = markets.filter((m) => m.digital_sell_enabled && ready(m)).length;
-  const physicalOn = markets.filter((m) => m.physical_sell_enabled && m.ship_enabled && ready(m) && (m.shipping_status === "approved" || m.shipping_status === "legacy")).length;
+  const allApproved = (values: (string | null)[]) => values.every((status) => status === "approved");
+  const digitalReady = (m: typeof markets[number]) => allApproved([m.tax_status, m.compliance_status, m.pricing_status, m.payment_status]);
+  const physicalReady = (m: typeof markets[number]) => allApproved([m.tax_status, m.shipping_status, m.compliance_status, m.pricing_status, m.payment_status]);
+  const digitalOn = markets.filter((m) => m.digital_sell_enabled && digitalReady(m)).length;
+  const activeServices = servicesResult.data ?? [];
+  const confirmedServices = activeServices.filter((service) => service.terms_confirmed);
+  const physicalOn = markets.filter((m) => m.physical_sell_enabled && m.ship_enabled && physicalReady(m)
+    && confirmedServices.some((service) => (service.destination_countries ?? []).includes(m.code))).length;
   const anyError = settingsResult.error || marketsResult.error || auditResult.error || servicesResult.error;
-  const physicalCheckoutBlockers = checkoutBlockers(true);
+  const checkoutBlockersList = checkoutBlockers(true);
+  const physicalCheckoutBlockers = checkoutBlockersList;
 
   return <div>
     <h1 style={{ fontSize: "1.9rem" }}>Réglages du site</h1>
@@ -42,6 +48,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     {sp.erreur ? <p className="alert alert-err" role="alert">{sp.erreur}</p> : null}
     {!mfaRequired ? <p className="alert alert-err" role="status">Pour modifier des réglages, configurez et vérifiez d’abord un facteur TOTP dans <Link href="/admin/securite">Sécurité administrateur</Link>, puis connectez-vous avec MFA.</p> : null}
     {anyError ? <p className="alert alert-err" role="alert">Certains réglages sont indisponibles. La page ne tente pas de les créer ni de modifier des valeurs par défaut.</p> : null}
+
+    <section className="panel" aria-labelledby="launch-checklist-title">
+      <h2 id="launch-checklist-title">Avant d’ouvrir une vente</h2>
+      <p><strong>Interrupteur checkout en base :</strong> {settings?.checkout_enabled ? "activé" : "désactivé"} · <strong>canaux pays avec statuts explicitement approuvés :</strong> numérique {digitalOn}/{markets.length}, physique et transport {physicalOn}/{markets.length} · <strong>services de transport actifs :</strong> {activeServices.length}, dont {confirmedServices.length} avec conditions confirmées.</p>
+      {checkoutBlockersList.length ? <div className="alert alert-err" role="status">
+        <strong>Checkout payé bloqué. À configurer avant de cocher l’interrupteur :</strong>
+        <ul>{checkoutBlockersList.map((blocker) => <li key={blocker}><code>{blocker}</code></li>)}</ul>
+        <p>Les clés secrètes, les coordonnées légales et le kill switch <code>COMMERCE_CHECKOUT_ENABLED</code> ne se règlent pas dans cette page : configurez-les dans les variables d’environnement du projet Vercel, puis redéployez. Ne collez jamais de secret dans un motif d’audit ou un formulaire de marché.</p>
+      </div> : <p className="alert alert-ok" role="status">Les prérequis techniques communs au checkout payé sont présents dans cet environnement.</p>}
+      <p className="muted small">« Validé explicitement » signifie que la fiscalité, la conformité, le prix et le paiement ont été réellement vérifiés pour ce pays. « Hérité — non vérifié » est conservé pour l’historique, mais ne permet pas d’ouvrir une vente.</p>
+    </section>
 
     <section className="panel" aria-labelledby="commerce-settings-title">
       <h2 id="commerce-settings-title">Commerce, devise et marges</h2>
@@ -79,13 +96,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <thead><tr><th>Destination</th><th>Canaux</th><th>Contrôles</th><th>Réglages</th></tr></thead>
         <tbody>{markets.map((m) => <tr key={m.code}>
           <td><strong>{m.name}</strong><br /><code>{m.code}</code> · {m.currency.toUpperCase()} · {m.language}</td>
-          <td>Numérique : {m.digital_sell_enabled ? "activé" : "fermé"}<br />Physique : {m.physical_sell_enabled ? "activé" : "fermé"}</td>
+          <td>Numérique : {m.digital_sell_enabled ? "activé" : "fermé"}<br />Physique : {m.physical_sell_enabled ? "activé" : "fermé"}<br />Expédition : {m.ship_enabled ? "autorisée" : "fermée"}<br /><span className="muted small">État numérique : {digitalReady(m) ? "statuts approuvés" : "validation requise"}<br />Service d’expédition pour ce pays : {confirmedServices.some((service) => (service.destination_countries ?? []).includes(m.code)) ? "conditions confirmées" : "manquant"}</span></td>
           <td>Fiscalité {statusLabel[m.tax_status]}<br />Transport {statusLabel[m.shipping_status]}<br />Conformité {statusLabel[m.compliance_status]}<br />Prix {statusLabel[m.pricing_status]}<br />Paiement {statusLabel[m.payment_status]}</td>
           <td><details><summary>Modifier {m.code}</summary>
             <MarketSettingsForm action={saveMarketSettings} className="form-grid market-settings-form" style={{ marginTop: ".8rem" }}>
               <input type="hidden" name="code" value={m.code} />
-              <label className="field"><span><input type="checkbox" name="digital_sell_enabled" defaultChecked={m.digital_sell_enabled} /> Vendre le numérique</span></label>
-              <label className="field"><span><input type="checkbox" name="physical_sell_enabled" defaultChecked={m.physical_sell_enabled} /> Vendre le physique</span></label>
+              <label className="field"><span><input type="checkbox" name="digital_sell_enabled" defaultChecked={m.digital_sell_enabled} /> Vendre le numérique dans ce pays</span></label>
+              <label className="field"><span><input type="checkbox" name="ship_enabled" defaultChecked={m.ship_enabled} /> Autoriser l’expédition vers ce pays</span></label>
+              <label className="field"><span><input type="checkbox" name="physical_sell_enabled" defaultChecked={m.physical_sell_enabled} /> Vendre le physique dans ce pays</span></label>
+              <p className="notice" style={{ gridColumn: "1 / -1" }}>Pour ouvrir le numérique : approuvez fiscalité, conformité, prix et paiement. Pour le physique : approuvez aussi le transport, cochez l’expédition et configurez un mapping avec stock frais positif plus un service de livraison activé et confirmé pour {m.name}. « Hérité — non vérifié » ne suffit pas. {m.physical_sell_enabled && !confirmedServices.some((service) => (service.destination_countries ?? []).includes(m.code)) ? "Ce canal est actuellement demandé sans service de livraison confirmé : décochez temporairement le physique pour enregistrer les autres réglages, configurez ensuite le transport, puis réactivez-le." : "Vous pouvez préparer ces statuts et l’expédition sans ouvrir le canal physique."}</p>
               {statusSelect("tax_status", m.tax_status, "Fiscalité")}
               {statusSelect("shipping_status", m.shipping_status, "Transport")}
               {statusSelect("compliance_status", m.compliance_status, "Conformité")}

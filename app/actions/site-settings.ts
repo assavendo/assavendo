@@ -34,10 +34,11 @@ async function settingsError(sb: Awaited<ReturnType<typeof requireAdmin>>["sb"],
 
 function safeError(message: string): string {
   if (message.includes("admin_mfa_required")) return "Confirmez votre second facteur (MFA) avant de modifier un réglage sensible.";
-  if (message.includes("digital_readiness_incomplete")) return "Vente numérique refusée : validez d’abord fiscalité, conformité, prix et paiement.";
-  if (message.includes("physical_readiness_incomplete")) return "Vente physique refusée : validez d’abord fiscalité, transport, conformité, prix et paiement.";
+  if (message.includes("digital_readiness_incomplete")) return "Marché non activé : passez fiscalité, conformité, prix et paiement à « Validé explicitement ». Le statut Hérité ne suffit pas.";
+  if (message.includes("physical_readiness_incomplete")) return "Marché physique non activé : passez fiscalité, transport, conformité, prix et paiement à « Validé explicitement ». Le statut Hérité ne suffit pas.";
+  if (message.includes("physical_shipping_disabled")) return "Cochez « Autoriser l’expédition vers ce pays » avant d’ouvrir la vente physique.";
   if (message.includes("physical_checkout_disabled")) return "Activez aussi le checkout administrateur avant les ventes physiques.";
-  if (message.includes("physical_route_missing")) return "Ventes physiques non activées : aucun marché n’a encore de route complète avec produit publié, mapping fournisseur et transporteur confirmé.";
+  if (message.includes("physical_route_missing")) return "Marché physique non activé : il faut un produit physique publié, un mapping fournisseur avec stock positif synchronisé depuis moins de 24 h et un service de livraison actif/confirmé couvrant ce pays.";
   if (message.includes("market_in_use")) return "Ce marché est lié à des commandes, des mappings ou des services. Désactivez ou réaffectez ces éléments avant de le supprimer.";
   if (message.includes("market_exists")) return "Ce code marché existe déjà.";
   if (message.includes("market_not_found")) return "Marché introuvable.";
@@ -77,10 +78,13 @@ export async function saveStoreSettings(form: FormData) {
   if (!parsed.success) return back("erreur", parsed.error.issues[0]?.message ?? "Réglages invalides.");
 
   const physicalSalesEnabled = parsed.data.physical_sales_enabled === "on";
-  if (physicalSalesEnabled) {
-    if (parsed.data.checkout_enabled !== "on") return back("erreur", "Cochez aussi « Autoriser le checkout » pour activer les ventes physiques.");
-    const blockers = checkoutBlockers(true);
-    if (blockers.length) return back("erreur", "Ventes non activées : prérequis checkout à résoudre : " + blockers.join(", ") + ".");
+  const checkoutEnabled = parsed.data.checkout_enabled === "on";
+  const blockers = checkoutBlockers(true);
+  if (checkoutEnabled && blockers.length) {
+    return back("erreur", "Checkout non activé : réglez d’abord les prérequis indiqués sur cette page : " + blockers.join(", ") + ".");
+  }
+  if (physicalSalesEnabled && !checkoutEnabled) {
+    return back("erreur", "Cochez aussi « Autoriser le checkout » pour activer les ventes physiques.");
   }
 
   const { error } = await sb.rpc("admin_save_store_settings", {
@@ -119,6 +123,7 @@ export async function saveMarketSettings(form: FormData) {
     code,
     digital_sell_enabled: z.string().optional(),
     physical_sell_enabled: z.string().optional(),
+    ship_enabled: z.string().optional(),
     tax_status: status,
     shipping_status: status,
     compliance_status: status,
@@ -129,6 +134,7 @@ export async function saveMarketSettings(form: FormData) {
     code: String(form.get("code") ?? ""),
     digital_sell_enabled: form.get("digital_sell_enabled") === "on" ? "on" : "",
     physical_sell_enabled: form.get("physical_sell_enabled") === "on" ? "on" : "",
+    ship_enabled: form.get("ship_enabled") === "on" ? "on" : "",
     tax_status: String(form.get("tax_status") ?? "pending"),
     shipping_status: String(form.get("shipping_status") ?? "pending"),
     compliance_status: String(form.get("compliance_status") ?? "pending"),
@@ -145,6 +151,7 @@ export async function saveMarketSettings(form: FormData) {
       p_code: d.code,
       p_digital_sell_enabled: d.digital_sell_enabled === "on",
       p_physical_sell_enabled: d.physical_sell_enabled === "on",
+      p_ship_enabled: d.ship_enabled === "on",
       p_tax_status: d.tax_status,
       p_shipping_status: d.shipping_status,
       p_compliance_status: d.compliance_status,

@@ -41,23 +41,25 @@ test("checkout: champs d'adresse conditionnels, waiver numérique obligatoire et
   assert.equal(parseCheckout(form({ ...common, expected_total: "12.50" }), { hasPhysical: false, hasPaidDigital: false }).ok, false);
 });
 
-test("checkout: physique exige un marché prêt et une route d'expédition prête", () => {
-  const row = { code: "FR", name: "France", sell_enabled: true, digital_sell_enabled: true, physical_sell_enabled: true, ship_enabled: true, tax_status: "legacy", shipping_status: "approved", compliance_status: "approved", pricing_status: "approved", payment_status: "approved" };
-  assert.deepEqual(shippingMarkets([row, { ...row, code: "DE", physical_sell_enabled: false }, { ...row, code: "GB", payment_status: "pending" }, { ...row, code: "IT", shipping_status: "pending" }]), [{ code: "FR", name: "France" }]);
+test("checkout: physique exige un marché explicitement approuvé et une route d'expédition prête", () => {
+  const row = { code: "FR", name: "France", sell_enabled: true, digital_sell_enabled: true, physical_sell_enabled: true, ship_enabled: true, tax_status: "approved", shipping_status: "approved", compliance_status: "approved", pricing_status: "approved", payment_status: "approved" };
+  const legacy = { ...row, code: "BE", tax_status: "legacy" };
+  assert.deepEqual(shippingMarkets([row, legacy, { ...row, code: "DE", physical_sell_enabled: false }, { ...row, code: "GB", payment_status: "pending" }, { ...row, code: "IT", shipping_status: "pending" }]), [{ code: "FR", name: "France" }]);
   assert.deepEqual(deliveryOptions(490, null), [{ code: "standard", label: "Livraison standard", priceCents: 490 }]);
   assert.deepEqual(deliveryOptions(490, [{ code: "cj:air", label: "Express", priceCents: 810 }]), [{ code: "cj:air", label: "Express", priceCents: 1300 }]);
 });
 
 test("checkout: numérique ne requiert pas de transport, mais garde les contrôles fiscaux, légaux, prix et paiement", () => {
-  const row = { code: "FR", name: "France", sell_enabled: true, digital_sell_enabled: true, physical_sell_enabled: true, ship_enabled: true, tax_status: "legacy", shipping_status: "approved", compliance_status: "approved", pricing_status: "approved", payment_status: "approved" };
+  const row = { code: "FR", name: "France", sell_enabled: true, digital_sell_enabled: true, physical_sell_enabled: true, ship_enabled: true, tax_status: "approved", shipping_status: "approved", compliance_status: "approved", pricing_status: "approved", payment_status: "approved" };
   const noShipping = { ...row, code: "DE", name: "Allemagne", physical_sell_enabled: false, ship_enabled: false, shipping_status: "pending" };
   const pendingTax = { ...noShipping, code: "NL", name: "Pays-Bas", tax_status: "pending" };
   const digitalSwitchOff = { ...noShipping, code: "US", name: "États-Unis", sell_enabled: true, digital_sell_enabled: false };
-  assert.deepEqual(digitalMarkets([row, noShipping, pendingTax, digitalSwitchOff]), [
+  const legacy = { ...row, code: "BE", name: "Belgique", tax_status: "legacy" };
+  assert.deepEqual(digitalMarkets([row, noShipping, pendingTax, digitalSwitchOff, legacy]), [
     { code: "FR", name: "France" },
     { code: "DE", name: "Allemagne" },
   ]);
-  assert.deepEqual(shippingMarkets([row, noShipping]), [{ code: "FR", name: "France" }]);
+  assert.deepEqual(shippingMarkets([row, noShipping, legacy]), [{ code: "FR", name: "France" }]);
   // Le routage logistique doit être préconfigurable avant l'ouverture du canal physique.
   assert.deepEqual(shippingReadinessMarkets([{ ...row, code: "TZ", name: "Tanzanie", physical_sell_enabled: false, ship_enabled: false }]), [{ code: "TZ", name: "Tanzanie" }]);
 });

@@ -68,7 +68,8 @@ type MarketRow = ShippingMarket & {
   sell_enabled: boolean; digital_sell_enabled: boolean; physical_sell_enabled: boolean; ship_enabled: boolean;
   tax_status: string; shipping_status: string; compliance_status: string; pricing_status: string; payment_status: string;
 };
-const ready = (status: string) => status === "approved" || status === "legacy";
+// « legacy » means migrated/unknown, not reviewed; active checkout requires explicit approval.
+const ready = (status: string) => status === "approved";
 
 /** Markets whose legal, price and payment reviews are complete, independent of a sale switch. */
 export function digitalReadinessMarkets(rows: MarketRow[]): ShippingMarket[] {

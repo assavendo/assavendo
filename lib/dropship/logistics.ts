@@ -30,6 +30,7 @@ export type CheckoutShippingOption = {
   code: string;
   label: string;
   priceCents: number;
+  source: "configured" | "supplier";
   snapshot: {
     connectionId: string;
     sourceCountry: string;
@@ -170,11 +171,12 @@ async function normalizeOptions(
   destinationCountry: string,
   base: { connection: any; weightG: number; volumeCm3: number; wrapWeightG: number; totalGoodsAmountEur: number },
   rows: AdapterShippingOption[],
+  source: CheckoutShippingOption["source"] = "supplier",
 ): Promise<CheckoutShippingOption[]> {
   const rates = await getRatesToEur(["USD"]);
   return rows.map((row) => ({
     code: optionKey(connectionId, row), label: row.label,
-    priceCents: Math.max(1, toEurCents(Math.round(row.totalUsd * 100), "USD", rates)),
+    priceCents: Math.max(1, toEurCents(Math.round(row.totalUsd * 100), "USD", rates)), source,
     snapshot: {
       connectionId,
       sourceCountry: String(
@@ -251,7 +253,7 @@ async function configuredShippingOptions(
       },
     });
   }
-  return normalizeOptions(connectionId, destinationCountry, base, rows);
+  return normalizeOptions(connectionId, destinationCountry, base, rows, "configured");
 }
 
 export async function quoteCartShippingOptions(

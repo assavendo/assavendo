@@ -99,8 +99,8 @@ export function digitalMarkets(rows: MarketRow[]): ShippingMarket[] {
 }
 
 /** Le client n'a besoin ni des données brutes du transporteur, ni des règles de routage. */
-export type DeliveryOption = { code: string; label: string; priceCents: number };
+export type DeliveryOption = { code: string; label: string; priceCents: number; source?: "configured" | "supplier" };
 export function deliveryOptions(staticCents: number, supplier: DeliveryOption[] | null): DeliveryOption[] {
-  if (!supplier) return [{ code: "standard", label: "Livraison standard", priceCents: staticCents }];
-  return supplier.map(({ code, label, priceCents }) => ({ code, label, priceCents: staticCents + priceCents }));
+  if (!supplier) return [{ code: "standard", label: "Livraison standard", priceCents: staticCents, source: "configured" }];
+  return supplier.map(({ code, label, priceCents, source }) => ({ code, label, priceCents: staticCents + priceCents, source }));
 }

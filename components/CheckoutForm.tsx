@@ -12,11 +12,12 @@ type Props = {
   country: ShippingMarket | null;
   buyerCountry: string | null;
   shippingOptions: DeliveryOption[];
+  automaticTaxEnabled: boolean;
   subtotalCents: number;
   items: { id: string; title: string; qty: number; total: number }[];
 };
 
-export function CheckoutForm({ hasPaidDigital, country, buyerCountry, shippingOptions, subtotalCents, items }: Props) {
+export function CheckoutForm({ hasPaidDigital, country, buyerCountry, shippingOptions, automaticTaxEnabled, subtotalCents, items }: Props) {
   const [state, action, pending] = useActionState(startCartCheckout, { ok: false, message: "" } as FormState);
   const v = state.values ?? {};
   const [selectedCode, setSelectedCode] = useState(shippingOptions[0]?.code);
@@ -47,12 +48,16 @@ export function CheckoutForm({ hasPaidDigital, country, buyerCountry, shippingOp
               <label className="field">Région (si nécessaire)<input className="input" name="state" autoComplete="address-level1" defaultValue={v.state} /></label>
               <label className="field">Téléphone (si nécessaire)<input className="input" type="tel" name="phone" autoComplete="tel" defaultValue={v.phone} /></label>
             </fieldset>
-            <fieldset className="buy-form" style={{ border: 0, padding: 0, margin: 0 }}>
+            <fieldset className="buy-form shipping-methods" style={{ border: 0, padding: 0, margin: 0 }}>
               <legend>Mode de livraison</legend>
+              <p className="notice shipping-method-note">Les offres sont proposées par le transporteur fournisseur et/ou par un tarif configuré. Pour les produits fournisseur, le devis varie selon le pays, le poids et les articles du panier.</p>
               {shippingOptions.map((option) => (
-                <label key={option.code} className="check">
+                <label key={option.code} className="check shipping-option">
                   <input type="radio" name="shipping_method" value={option.code} checked={selected?.code === option.code} onChange={() => setSelectedCode(option.code)} />
-                  <span>{option.label} · <strong>{option.priceCents ? eur(option.priceCents) : "Offerte"}</strong></span>
+                  <span className="shipping-option-content">
+                    <span><strong>{option.label}</strong><small className="shipping-option-source">{option.source === "supplier" ? "Devis en direct du fournisseur" : "Tarif configuré"}</small></span>
+                    <strong>{option.priceCents ? eur(option.priceCents) : "Offerte"}</strong>
+                  </span>
                 </label>
               ))}
             </fieldset>
@@ -77,6 +82,12 @@ export function CheckoutForm({ hasPaidDigital, country, buyerCountry, shippingOp
           {selected ? <div><dt>Livraison</dt><dd>{selected.priceCents ? eur(selected.priceCents) : "Offerte"}</dd></div> : null}
           <div className="grand"><dt>Total de la commande</dt><dd>{eur(totalCents)}</dd></div>
         </dl>
+        <aside className="notice checkout-tax-note" role="status" aria-label="Information sur les taxes">
+          <strong>Taxes et frais éventuels</strong>
+          <p>{automaticTaxEnabled
+            ? "Stripe calcule les taxes applicables selon l’adresse de facturation ; le détail final apparaît avant paiement. Le devis transporteur peut aussi inclure des frais de douane dans le prix de livraison."
+            : "Stripe Tax est désactivé : aucune taxe de vente n’est ajoutée automatiquement. Le devis transporteur peut inclure certains frais de douane ; d’autres droits peuvent rester dus à destination."}</p>
+        </aside>
         <p><Link href="/panier">← Modifier le panier</Link></p>
       </aside>
     </div>

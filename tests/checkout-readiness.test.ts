@@ -45,8 +45,8 @@ test("checkout: physique exige un marché explicitement approuvé et une route d
   const row = { code: "FR", name: "France", sell_enabled: true, digital_sell_enabled: true, physical_sell_enabled: true, ship_enabled: true, tax_status: "approved", shipping_status: "approved", compliance_status: "approved", pricing_status: "approved", payment_status: "approved" };
   const legacy = { ...row, code: "BE", tax_status: "legacy" };
   assert.deepEqual(shippingMarkets([row, legacy, { ...row, code: "DE", physical_sell_enabled: false }, { ...row, code: "GB", payment_status: "pending" }, { ...row, code: "IT", shipping_status: "pending" }]), [{ code: "FR", name: "France" }]);
-  assert.deepEqual(deliveryOptions(490, null), [{ code: "standard", label: "Livraison standard", priceCents: 490 }]);
-  assert.deepEqual(deliveryOptions(490, [{ code: "cj:air", label: "Express", priceCents: 810 }]), [{ code: "cj:air", label: "Express", priceCents: 1300 }]);
+  assert.deepEqual(deliveryOptions(490, null), [{ code: "standard", label: "Livraison standard", priceCents: 490, source: "configured" }]);
+  assert.deepEqual(deliveryOptions(490, [{ code: "cj:air", label: "Express", priceCents: 810, source: "supplier" }]), [{ code: "cj:air", label: "Express", priceCents: 1300, source: "supplier" }]);
 });
 
 test("checkout: numérique ne requiert pas de transport, mais garde les contrôles fiscaux, légaux, prix et paiement", () => {

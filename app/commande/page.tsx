@@ -53,7 +53,7 @@ export default async function Commande({ searchParams }: { searchParams: Promise
         <div className="notice" role="status"><p>{error}</p><Link href="/panier">Modifier le panier</Link> · <Link href="/contact">Nous écrire</Link></div>
       ) : (
         <CheckoutForm key={country?.code ?? marketCountry?.code} hasPaidDigital={cart.hasPaidDigital} country={country} buyerCountry={marketCountry?.code ?? null} shippingOptions={options}
-          subtotalCents={cart.subtotal} items={cart.items.map(({ line, product, variant, total }) => ({
+          automaticTaxEnabled={process.env.STRIPE_TAX_ENABLED === "true"} subtotalCents={cart.subtotal} items={cart.items.map(({ line, product, variant, total }) => ({
             id: line.p + (line.v ?? ""), qty: line.q, title: variant ? `${product.title} (${variant.label})` : product.title, total,
           }))} />
       )}
